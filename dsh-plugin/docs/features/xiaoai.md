@@ -22,11 +22,11 @@
 - 语音音量支持绝对值（「音量调到40」「声音百分之三十」「最大声」「最小声」「静音」）和相对值（「大声点」「小点声」「调大」「降低」，每次 ±10），底层用 `player_set_volume`，不停止当前歌曲；当前音量由 `player_get_context` 读取。音量只在音箱侧生效，网页音量条不会实时跟随，换个设备或手动拖一次才同步。
 - 监听时段按北京时间，每条规则由星期（一～日）和起止时间组成，每台最多 12 条；同一天可以有多条，任意一条处于开启区间就监听，重叠区间合并；支持跨午夜。手动开关覆盖到下一个自动切换点。清除全部时段会关闭监听；关闭会要求音箱停止录音，不影响网页播放、原厂语音或定时歌单。只关闭网页不会停止录音。
 
-- **识别记录**：播放台下方按选中的音箱显示自定义唤醒后最近 30 条转写原文、北京时间与处理结果；包括空转写、没匹配指令和没找到歌曲。展开时通过现有鉴权读取本地语音状态，约每 5 秒刷新。仅在各 NAS worker 内存保留，重启清空，不保存录音或浏览器本地记录，不包含原厂小爱对话。旧的服务日志不回填。
+- **识别记录**：播放台下方按选中的音箱显示自定义唤醒后最近 30 条转写原文、北京时间与处理结果；包括空转写、没匹配指令和没找到歌曲。展开时通过现有鉴权读取本地语音状态，约每 5 秒刷新。仅在各 NAS worker 内存保留，重启清空，不保存录音或浏览器本地记录，不包含原厂小爱对话。点歌修正时同时显示识别原文和实际采用的点歌文本；旧的服务日志不回填。
 
 ## 曲库、歌单与控制
 
-- 本地曲库按文件名、歌名、歌手、专辑匹配。网页搜索最多 100 字和 100 条；离线语音搜索可用数字写法、拼音兜底。曲库设置按设备生效，修改运行中设备的配置会重启对应 worker。
+- 本地曲库按文件名、歌名、歌手、专辑匹配。网页搜索最多 100 字和 100 条；离线语音搜索可用数字写法、拼音兜底。原匹配失败时，若指令开头是库里唯一的完整歌名且后缀不像歌手、版本或集数等限定，则只播放该曲。曲库设置按设备生效，修改运行中设备的配置会重启对应 worker。
 - 播放台按设备维护一个保存的播放列表，并另外显示 NAS 自动切歌状态及可展开的待播队列。音箱暂停清空运行队列后，刷新状态会显示不再自动续播；保存列表仍保留。状态沿用现有约 10 秒轮询，未新增接口。网页从搜索、喜欢或命名歌单开始播放时，选中曲及其后续曲目会替换当前列表；从当前列表点播只调整起始项。播放模式有顺序、列表循环、单曲循环和随机。NAS 语音点歌、随机播放和语音歌单的结果也进入相应设备的播放列表。
 - 「我喜欢」读写飞牛音乐账号收藏，授权由用户在 UI 完成；登录未就绪不回落到其它收藏源。按音箱曲库目录筛选可播放项，不含无法唯一匹配的多曲目 CUE。
 - 命名歌单按设备关联。定时/语音规则可保存北京时间、原地整句匹配的语音提示词、播放轮数。语音规则要先喊本地唤醒词；定时规则与麦克风开关独立，服务在运行且音箱已连通时执行。定时每天最多尝试一次，错过不补播。配置保存有 revision 冲突保护。
@@ -39,7 +39,7 @@ Host 条目 `include:pocket-kit-xiaoai`；客户端载体 `include:pocket-kit`�
 | 模块 | 主要接口 |
 | --- | --- |
 | `playback` 设备与服务 | `GET /profiles`，`PUT /profiles/<id>`，`POST /profiles/<id>/worker/start`、`/worker/stop` |
-| `playback` 本地监听 | `GET /profiles/<id>/local-voice` 返回 `{wakeWord, enabled, recording, streaming, start, stop, error, recognitionHistory}`（最近 30 条 `{at,text,result}`；普通设备状态不带转写）；`POST` 接受 `{wakeWord}`、`{enabled}` 或 `{start,stop}` 三种独立操作。时段为 `HH:MM`；同时传 `null` 清除时段并关监听。 |
+| `playback` 本地监听 | `GET /profiles/<id>/local-voice` 返回 `{wakeWord, enabled, recording, streaming, start, stop, error, recognitionHistory}`（最近 30 条 `{at,text,result,correctedText?}`；普通设备状态不带转写）；`POST` 接受 `{wakeWord}`、`{enabled}` 或 `{start,stop}` 三种独立操作。时段为 `HH:MM`；同时传 `null` 清除时段并关监听。 |
 | `playback` 曲库、列表、收藏 | 各设备的 `search`、`collection`、`playlist`、`favorites`；`playlist/play`、`playlists/play`、`search/play`、`favorites/play` 对应四种播放入口；`playlist/mode`、`refresh`、`volume`、`stop` 控制当前设备。 |
 | `playback` 命名歌单和规则 | `GET/PUT /automation`。`playlists`、`rules` 带各自的 `profileId`；保存整体数据时提交 `revision`。 |
 | `assistant` | `/state`、`/send`、`/execute`、`/volume`、`/controls` 和设备历史接口。`/send` 的 `mode` 为 `speak` 或 `ask`，`silent` 仅影响 `ask`。 |

@@ -482,6 +482,7 @@ class LocalVoice:
         at = datetime.now(ZONE).isoformat(timespec="milliseconds")
         raw = ""
         result = None
+        corrected = None
         try:
             raw = (await asyncio.to_thread(self.transcribe, audio)).strip()
             text = normalize_keyword(raw).rstrip("。！？?!，,").strip()
@@ -489,11 +490,16 @@ class LocalVoice:
             if not self.recording or not self.desired():
                 return
             result = await self.dispatch(text) if text else "empty"
+            if isinstance(result, tuple):
+                result, corrected = result
         except Exception as exc:
             result = "failed"
             logger.warning("NAS 本地语音处理失败 (%s)", type(exc).__name__)
         finally:
             if result is not None:
-                self.recognition_history.appendleft({"at": at, "text": raw[:500], "result": result})
+                record = {"at": at, "text": raw[:500], "result": result}
+                if corrected:
+                    record["correctedText"] = corrected
+                self.recognition_history.appendleft(record)
             await self.restore()
             self.resume_at = time.monotonic() + 1

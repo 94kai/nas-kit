@@ -254,6 +254,12 @@ class Runtime:
         if keyword:
             if await cls.play_keyword(keyword, voice=True):
                 return "executed"
+            match = await asyncio.to_thread(App.searcher.find_spoken_title_prefix, keyword)
+            if match:
+                path, title = match
+                played = await cls.play_playlist(App.play_mode, [path], trigger="语音歌名前缀匹配")
+                cls.report_voice_playlist(played)
+                return "corrected", f"播放{title}"
             cls.cue("err")
             return "no_song"
         # 听清了但没对上任何口令，用两声低音告诉用户，避免完全没反馈。

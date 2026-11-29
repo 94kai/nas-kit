@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
 
@@ -69,6 +70,7 @@ class MusicSearcher:
 
     def find(self, keyword: str, phonetic_fallback: bool = False) -> list[str]:
         keyword_lower = normalize_keyword(keyword).lower()
+        log_keyword = "[语音]" if phonetic_fallback else keyword
         if not keyword_lower:
             return []
         with self._lock:
@@ -88,7 +90,7 @@ class MusicSearcher:
             if total_matches:
                 logger.info(
                     "数字写法兜底: 关键词=%s 总匹配=%d 返回=%d 耗时=%.0f毫秒",
-                    keyword,
+                    log_keyword,
                     total_matches,
                     len(selected),
                     (time.perf_counter() - started) * 1000,
@@ -97,16 +99,44 @@ class MusicSearcher:
             total_matches, selected = self._search_engine.search_phonetic_with_count(
                 snapshot, keyword_lower, self.max_results,
             )
-            logger.info("语音同音字兜底: 关键词=%s 总匹配=%d 返回=%d", keyword, total_matches, len(selected))
+            logger.info("语音同音字兜底: 关键词=%s 总匹配=%d 返回=%d", log_keyword, total_matches, len(selected))
         logger.info(
             "内存搜索完成: 关键词=%s 总索引=%d 总匹配=%d 返回=%d 返回上限=%d",
-            keyword,
+            log_keyword,
             len(snapshot),
             total_matches,
             len(selected),
             self.max_results,
         )
         return selected
+
+    def find_spoken_title_prefix(self, keyword: str) -> tuple[str, str] | None:
+        query = normalize_keyword(keyword).lower()
+        with self._lock:
+            songs = self._songs[:]
+        longest = ""
+        paths = set()
+        for song in songs:
+            title = normalize_keyword(song.title_lower or os.path.splitext(song.name_lower)[0])
+            if len(title) < 4 or not query.startswith(title) or len(query) == len(title):
+                continue
+            if len(title) > len(longest):
+                longest, paths = title, set()
+            if len(title) == len(longest):
+                paths.add(song.path)
+        if len(paths) != 1:
+            return None
+        tail = query[len(longest):].lstrip(" ：:，,。！？!？-·《》()（）")
+        # 数字、集数、歌手或版本限定可能是指令的一部分，宁可不播也不删掉。
+        if (len(tail) < 2 or not re.match(r"[\u4e00-\u9fff]", tail)
+                or re.match(r"(?:第|[零〇一二三四五六七八九十百两]+(?:集|期|季|部|章|首|版)|原唱|翻唱|现场|伴奏|合唱|纯音乐|演唱|版本|版|的版本)", tail)):
+            return None
+        for song in songs:
+            for artist in re.split(r"[,，、/&;；]", song.artist_lower):
+                artist = artist.strip()
+                if len(artist) >= 2 and tail.startswith(artist):
+                    return None
+        return paths.pop(), longest
 
     def random_pick(self) -> list[str]:
         with self._lock:
