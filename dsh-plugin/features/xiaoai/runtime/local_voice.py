@@ -6,6 +6,7 @@ import re
 import sys
 import time
 import unicodedata
+from collections import deque
 from datetime import datetime, timedelta, time as dtime
 from ctypes import CDLL, byref, c_int, c_void_p
 from zoneinfo import ZoneInfo
@@ -84,6 +85,7 @@ class LocalVoice:
         self.wake_aec_flag = root / "new-speaker-wake-aec" if profile_id == "new-speaker" else None
         self.wake_aec = None
         self.dispatch = dispatch
+        self.recognition_history = deque(maxlen=30)
         self.path = root / f"{profile_id}-settings.json"
         source = self.path if self.path.is_file() or profile_id != "new-speaker" else root / "settings.json"
         try:
@@ -477,16 +479,21 @@ class LocalVoice:
         return stream.result.text
 
     async def handle_command(self, audio):
+        at = datetime.now(ZONE).isoformat(timespec="milliseconds")
+        raw = ""
+        result = None
         try:
-            text = normalize_keyword(await asyncio.to_thread(self.transcribe, audio)).rstrip("。！？?!，,").strip()
+            raw = (await asyncio.to_thread(self.transcribe, audio)).strip()
+            text = normalize_keyword(raw).rstrip("。！？?!，,").strip()
             await self.restore()
             if not self.recording or not self.desired():
                 return
-            logger.info("NAS 离线识别: %s", text)
-            if text:
-                await self.dispatch(text)
-        except Exception:
-            logger.exception("NAS 本地点歌失败")
+            result = await self.dispatch(text) if text else "empty"
+        except Exception as exc:
+            result = "failed"
+            logger.warning("NAS 本地语音处理失败 (%s)", type(exc).__name__)
         finally:
+            if result is not None:
+                self.recognition_history.appendleft({"at": at, "text": raw[:500], "result": result})
             await self.restore()
             self.resume_at = time.monotonic() + 1

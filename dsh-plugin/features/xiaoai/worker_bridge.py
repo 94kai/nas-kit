@@ -177,9 +177,9 @@ class Runtime:
             raise ValueError("请输入搜索关键词")
         paths = await asyncio.to_thread(App.searcher.find, keyword, phonetic_fallback=voice)
         if not paths:
-            logger.info("未找到匹配歌曲: 关键词=%s", keyword)
             if voice:
                 return False
+            logger.info("未找到匹配歌曲: 关键词=%s", keyword)
             raise ValueError("没有找到可播放的歌曲")
         played = await cls.play_playlist(App.play_mode, paths, trigger="理想同学" if voice else "搜索播放")
         if voice:
@@ -211,7 +211,7 @@ class Runtime:
                 current = None
             if current is None:
                 logger.info("语音音量调节失败: 未读取到当前音量")
-                return
+                return False
             target = current + amount
         target = max(0, min(100, int(target)))
         await set_volume(target)
@@ -219,43 +219,46 @@ class Runtime:
             logger.info("语音音量调节: 当前%d %+d -> %d", current, amount, target)
         else:
             logger.info("语音音量调节: 设置为 %d", target)
+        return True
 
     @classmethod
     async def voice_command(cls, text):
         if is_stop_play_command(text, App.stop_keywords):
-            if App.current_song:
-                await App.stop_music()
-            return
+            if not App.current_song:
+                return "no_playback"
+            await App.stop_music()
+            return "executed"
         volume = parse_volume(text)
         if volume:
-            await cls.apply_volume(volume)
-            return
+            return "executed" if await cls.apply_volume(volume) else "failed"
         if cls.automation and await cls.automation.voice(text):
-            return
+            return "matched_rule"
         if any(matches_phrase(text, word) for word in App.refresh_keywords):
             try:
                 total, _ = await App.refresh_music_index("理想同学语音刷新")
                 logger.info("语音刷新曲库成功: 总数=%d", total)
                 cls.cue("ok")
+                return "executed"
             except Exception:
                 logger.exception("语音刷新曲库失败")
                 cls.cue("err")
-            return
+                return "failed"
         if any(matches_phrase(text, word) for word in App.random_play_keywords):
             paths = await asyncio.to_thread(App.searcher.random_pick)
             if not paths:
                 cls.cue("err")
-                return
+                return "no_song"
             cls.report_voice_playlist(await cls.play_playlist(App.play_mode, paths, trigger="理想同学随机播放"))
-            return
+            return "executed"
         keyword = extract_play_keyword(text, App.play_keywords)
         if keyword:
-            if not await cls.play_keyword(keyword, voice=True):
-                cls.cue("err")
-            return
-        if text:
-            # 听清了但没对上任何口令，用两声低音告诉用户，避免完全没反馈。
+            if await cls.play_keyword(keyword, voice=True):
+                return "executed"
             cls.cue("err")
+            return "no_song"
+        # 听清了但没对上任何口令，用两声低音告诉用户，避免完全没反馈。
+        cls.cue("err")
+        return "no_match"
 
     @classmethod
     async def stop_connection(cls):
@@ -445,7 +448,8 @@ class ApiHandler(BaseHTTPRequestHandler):
             if parsed.path == "/status":
                 return self.send_json(200, Runtime.status())
             if parsed.path == "/local-voice" and Runtime.local_voice:
-                return self.send_json(200, Runtime.local_voice.status())
+                return self.send_json(200, {**Runtime.local_voice.status(),
+                                            "recognitionHistory": list(Runtime.local_voice.recognition_history)})
             if parsed.path == "/search":
                 keyword = parse_qs(parsed.query).get("q", [""])[0]
                 return self.send_json(200, {"items": Runtime.search(keyword)})

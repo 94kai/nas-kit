@@ -62,6 +62,47 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
   const newId = () => crypto.randomUUID();
   const area = (label, value, set, props = {}) => h('label', null, label, h('textarea', { value, onChange: e => set(e.target.value), ...props }));
   const check = (label, value, set) => h('label', { className: 'pk-check' }, h('input', { type: 'checkbox', checked: !!value, onChange: e => set(e.target.checked) }), label);
+  const recognitionLabels = { executed: '已执行', matched_rule: '已匹配歌单规则', empty: '没识别到文字', failed: '处理失败', no_match: '没匹配到指令', no_song: '没找到歌曲', no_playback: '当前没有播放' };
+  const recognitionTime = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  function RecognitionHistory({ load, online }) {
+    const [open, setOpen] = React.useState(false);
+    const [records, setRecords] = React.useState(null);
+    const [error, setError] = React.useState('');
+    React.useEffect(() => {
+      if (!open || !online) return;
+      let active = true, reading = false;
+      async function refresh() {
+        if (reading) return;
+        reading = true;
+        try {
+          const result = await load();
+          if (!active) return;
+          setRecords(result.recognitionHistory ?? null);
+          setError(result.recognitionHistory ? '' : '语音服务尚未加载识别记录功能。');
+        } catch (err) {
+          if (active && err.name !== 'AbortError') { setRecords(null); setError('暂时无法读取识别记录。'); }
+        } finally { reading = false; }
+      }
+      refresh();
+      const timer = setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+      return () => { active = false; clearInterval(timer); };
+    }, [open, online]);
+    return h('details', { className: 'pk-auto-help', onToggle: event => {
+      const expanded = event.currentTarget.open;
+      if (!expanded) { setRecords(null); setError(''); }
+      setOpen(expanded);
+    } },
+      h('summary', { style: { minHeight: 44, alignContent: 'center' } }, '识别记录'),
+      open ? h(React.Fragment, null,
+        h('p', { className: 'pk-muted pk-wrap' }, '当前音箱最近 30 条 · 北京时间 · 语音服务重启后清空'),
+        !online ? h('p', { role: 'status', className: 'pk-muted' }, '语音服务未在线。') :
+        error || !records?.length ? h('p', { role: 'status', className: 'pk-muted' }, error || (records ? '暂无识别记录。' : '正在读取识别记录…')) :
+        h('ol', { className: 'pk-list pk-wrap', style: { listStyle: 'none', padding: 0 } }, records.map(({ at, text, result }, index) =>
+          h('li', { key: `${at}:${index}`, className: 'pk-panel pk-wrap' },
+            h('div', { className: 'pk-list-head' }, h('time', { dateTime: at, className: 'pk-muted' }, recognitionTime.format(new Date(at))),
+              h('span', { className: 'pk-badge' }, recognitionLabels[result] || '已识别')),
+            h('div', { className: 'pk-wrap' }, text || '—'))))) : null);
+  }
   function ConfigDialog({ onClose, busy, formId, children }) {
     const cardRef = React.useRef(null), closeRef = React.useRef(null);
     const latest = React.useRef({ onClose, busy }); latest.current = { onClose, busy };
@@ -540,7 +581,7 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
     function playbackView() {
       return h(React.Fragment, null,
         h('nav', { className: 'pk-tabs pk-library-tabs', 'aria-label': '播放内容' }, [['playlist', '播放台'], ['search', '曲库搜索'], ['favorites', '我喜欢'], ['playlists', '歌单'], ['automation', '定时播放']].map(([id, label]) => h('button', { type: 'button', key: id, 'aria-pressed': libraryTab === id, onClick: () => switchLibraryTab(id) }, label))),
-        libraryTab === 'playlist' ? h(React.Fragment, null, playerPanel(), localVoicePanel(), playlistPanel()) : libraryTab === 'search' ? searchPanel() : libraryTab === 'favorites' ? favoritesPanel() : libraryTab === 'playlists' ? playlistsPanel() : automationPanel());
+        libraryTab === 'playlist' ? h(React.Fragment, null, playerPanel(), localVoicePanel(), profile?.localVoice ? h('section', { className: 'pk-panel' }, h(RecognitionHistory, { key: selected, online, load: () => read(P('local-voice', selected)) })) : null, playlistPanel()) : libraryTab === 'search' ? searchPanel() : libraryTab === 'favorites' ? favoritesPanel() : libraryTab === 'playlists' ? playlistsPanel() : automationPanel());
     }
     async function sendText(value, sendMode, clear = false, sendSilent = silent) {
       const id = selected;
