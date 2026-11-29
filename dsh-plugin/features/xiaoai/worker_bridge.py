@@ -471,6 +471,8 @@ class ApiHandler(BaseHTTPRequestHandler):
             if self.path == "/local-voice":
                 if not Runtime.local_voice:
                     return self.send_json(503, {"error": "本地语音模型未配置"})
+                if isinstance(body, dict) and set(body) == {"activityDay"}:
+                    return self.send_json(200, {"wakeActivity": run_async(Runtime.local_voice.wake_activity_for_day(body["activityDay"]))})
                 return self.send_json(200, run_async(Runtime.local_voice.update(body), 20))
             if self.path == "/play":
                 run_async(Runtime.play_path(str(body.get("path", "")), body.get("repeat", 1)))

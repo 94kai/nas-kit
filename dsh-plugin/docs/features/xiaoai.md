@@ -24,6 +24,8 @@
 
 - **卧室省算力试点**：可选静音门控只在安静时跳过自定义唤醒推理，连续越线约 40 ms 后补入半秒前置音频；播放参考达到有效音量时不门控，停播底噪不会绕过门控。录音上传、回声消除、整句识别与原厂小爱不变。远距离和轻声唤醒效果待真机验证。
 
+- **唤醒模型运行统计**：播放台可按音箱和日期查看最近 7 天。色条每列一分钟，区分送入唤醒推理、监听未推理、关闭监听和无数据。全天比例按日历时间（当天截至当前）；监听内比例按实际录音有数据的时间。状态时长不等于 CPU 时间。每 5 分钟写盘，只保存时长，不保存录音或识别文字。
+
 ## 曲库、歌单与控制
 
 - 本地曲库按文件名、歌名、歌手、专辑匹配。网页搜索最多 100 字和 100 条；离线语音搜索可用数字写法、拼音兜底。原匹配失败时，若指令开头是库里唯一的完整歌名且后缀不像歌手、版本或集数等限定，则只播放该曲。曲库设置按设备生效，修改运行中设备的配置会重启对应 worker。
@@ -39,7 +41,7 @@ Host 条目 `include:pocket-kit-xiaoai`；客户端载体 `include:pocket-kit`�
 | 模块 | 主要接口 |
 | --- | --- |
 | `playback` 设备与服务 | `GET /profiles`，`PUT /profiles/<id>`，`POST /profiles/<id>/worker/start`、`/worker/stop` |
-| `playback` 本地监听 | `GET /profiles/<id>/local-voice` 返回 `{wakeWord, enabled, recording, streaming, start, stop, error, recognitionHistory}`（最近 30 条 `{at,text,result,correctedText?}`；普通设备状态不带转写）；`POST` 接受 `{wakeWord}`、`{enabled}` 或 `{start,stop}` 三种独立操作。时段为 `HH:MM`；同时传 `null` 清除时段并关监听。 |
+| `playback` 本地监听 | `GET /profiles/<id>/local-voice` 返回 `{wakeWord, enabled, recording, streaming, start, stop, error, recognitionHistory}`（最近 30 条 `{at,text,result,correctedText?}`；普通设备状态不带转写）；`POST` 接受 `{wakeWord}`、`{enabled}` 或 `{start,stop}` 等设置操作；`{activityDay:"YYYY-MM-DD"}` 是只读统计请求，空字符串查询今天。时段为 `HH:MM`；同时传 `null` 清除时段并关监听。 |
 | `playback` 曲库、列表、收藏 | 各设备的 `search`、`collection`、`playlist`、`favorites`；`playlist/play`、`playlists/play`、`search/play`、`favorites/play` 对应四种播放入口；`playlist/mode`、`refresh`、`volume`、`stop` 控制当前设备。 |
 | `playback` 命名歌单和规则 | `GET/PUT /automation`。`playlists`、`rules` 带各自的 `profileId`；保存整体数据时提交 `revision`。 |
 | `assistant` | `/state`、`/send`、`/execute`、`/volume`、`/controls` 和设备历史接口。`/send` 的 `mode` 为 `speak` 或 `ask`，`silent` 仅影响 `ask`。 |

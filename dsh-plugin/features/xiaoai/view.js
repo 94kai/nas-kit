@@ -106,6 +106,60 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
               h('div', { className: 'pk-wrap' }, h('span', { className: 'pk-muted' }, '修正后：'), correctedText)) :
               h('div', { className: 'pk-wrap' }, text || '—'))))) : null);
   }
+  function WakeActivityPanel({ load, online }) {
+    const [open, setOpen] = React.useState(false), [day, setDay] = React.useState('');
+    const [data, setData] = React.useState(null), [error, setError] = React.useState('');
+    React.useEffect(() => {
+      if (!open || !online) return;
+      let active = true, busy = false;
+      async function refresh() {
+        if (busy) return;
+        busy = true;
+        try {
+          const res = await load(day);
+          if (active) { setData(res.wakeActivity); setError(res.wakeActivity ? '' : '统计功能尚未加载。'); }
+        } catch (e) {
+          if (active && e.name !== 'AbortError') { setData(null); setError('暂时无法读取唤醒统计。'); }
+        } finally { busy = false; }
+      }
+      refresh();
+      const timer = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
+      return () => { active = false; clearInterval(timer); };
+    }, [open, day, online]);
+    const labels = ['模型运行', '监听未推理', '监听关闭', '无数据'];
+    const colors = ['#3678d4', '#439e78', '#a1acba', 'var(--pk-border, #d8dee6)'];
+    const duration = ms => { const m = Math.floor(ms / 60000); return m ? `${Math.floor(m / 60)} 小时 ${m % 60} 分` : `${Math.floor(ms / 1000)} 秒`; };
+    const pct = (part, total) => total ? `${(100 * part / total).toFixed(1)}%` : '—';
+    function chart(report) {
+      const totals = [0, 0, 0];
+      const bars = report.rows.map(([i, ...values]) => {
+        const cap = Math.min(60000, report.elapsedMs - i * 60000);
+        if (cap <= 0) return null;
+        let y = 0;
+        return h('g', { key: i }, values.map((ms, k) => {
+          totals[k] += ms;
+          const height = Math.min(Math.max(10 - y, 0), 10 * ms / cap), top = y;
+          y += height;
+          return height > 0 ? h('rect', { key: k, x: i, y: top, width: 1, height, fill: colors[k] }) : null;
+        }));
+      });
+      const listening = totals[0] + totals[1], observed = listening + totals[2];
+      const elapsed = report.elapsedMs, incomplete = Math.max(0, elapsed - observed);
+      return h(React.Fragment, null,
+        h('p', { className: 'pk-wrap' }, h('strong', null, pct(totals[0], elapsed)), ' 占全天（今日按已过时间） · ', h('strong', null, pct(totals[0], listening)), ' 占实际监听时长'),
+        h('p', { className: 'pk-muted pk-wrap' }, `模型 ${duration(totals[0])} · 监听 ${duration(listening)} · 无数据 ${duration(incomplete)}；全天比例按已记录的工作时长计算。`),
+        h('svg', { viewBox: '0 0 1440 10', preserveAspectRatio: 'none', role: 'img', 'aria-label': '全天唤醒模型运行时间条，从零点到二十四点；每列一分钟，颜色比例表示各状态时长', style: { display: 'block', width: '100%', height: 26, borderRadius: 4, border: '1px solid var(--pk-border, #d8dee6)' } },
+          h('rect', { x: 0, y: 0, width: elapsed / 60000, height: 10, fill: colors[3] }), bars),
+        h('div', { className: 'pk-muted', style: { display: 'flex', justifyContent: 'space-between' } }, ['00:00', '06:00', '12:00', '18:00', '24:00'].map(t => h('span', { key: t }, t))),
+        h('div', { className: 'pk-actions pk-wrap', 'aria-label': '时间条图例' }, labels.map((label, i) => h('span', { key: label, className: 'pk-muted' }, h('span', { 'aria-hidden': 'true', style: { color: colors[i] } }, '■ '), label))));
+    }
+    return h('details', { className: 'pk-auto-help', onToggle: event => setOpen(event.currentTarget.open) },
+      h('summary', { style: { minHeight: 44, alignContent: 'center' } }, '唤醒模型运行统计'),
+      open ? h(React.Fragment, null,
+        h('p', { className: 'pk-muted pk-wrap' }, '北京时间 · 最近 7 天 · 每分钟汇总 · 工作时长不是 CPU 时间'),
+        data ? h('label', null, '查看日期 ', h('input', { type: 'date', value: day || data.day, min: data.firstDay, max: data.today, style: { minHeight: 44 }, onChange: event => setDay(event.target.value) })) : null,
+        !online || error || !data || (day && data.day !== day) ? h('p', { className: 'pk-muted', role: 'status' }, !online ? '语音服务未在线。' : error || '正在读取统计…') : chart(data)) : null);
+  }
   function ConfigDialog({ onClose, busy, formId, children }) {
     const cardRef = React.useRef(null), closeRef = React.useRef(null);
     const latest = React.useRef({ onClose, busy }); latest.current = { onClose, busy };
@@ -584,7 +638,7 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
     function playbackView() {
       return h(React.Fragment, null,
         h('nav', { className: 'pk-tabs pk-library-tabs', 'aria-label': '播放内容' }, [['playlist', '播放台'], ['search', '曲库搜索'], ['favorites', '我喜欢'], ['playlists', '歌单'], ['automation', '定时播放']].map(([id, label]) => h('button', { type: 'button', key: id, 'aria-pressed': libraryTab === id, onClick: () => switchLibraryTab(id) }, label))),
-        libraryTab === 'playlist' ? h(React.Fragment, null, playerPanel(), localVoicePanel(), profile?.localVoice ? h('section', { className: 'pk-panel' }, h(RecognitionHistory, { key: selected, online, load: () => read(P('local-voice', selected)) })) : null, playlistPanel()) : libraryTab === 'search' ? searchPanel() : libraryTab === 'favorites' ? favoritesPanel() : libraryTab === 'playlists' ? playlistsPanel() : automationPanel());
+        libraryTab === 'playlist' ? h(React.Fragment, null, playerPanel(), localVoicePanel(), profile?.localVoice ? h('section', { className: 'pk-panel' }, h(RecognitionHistory, { key: selected, online, load: () => read(P('local-voice', selected)) }), h(WakeActivityPanel, { key: `stats:${selected}`, online, load: day => call(P('local-voice', selected), { activityDay: day }) })) : null, playlistPanel()) : libraryTab === 'search' ? searchPanel() : libraryTab === 'favorites' ? favoritesPanel() : libraryTab === 'playlists' ? playlistsPanel() : automationPanel());
     }
     async function sendText(value, sendMode, clear = false, sendSilent = silent) {
       const id = selected;

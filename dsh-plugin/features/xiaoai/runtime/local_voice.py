@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 import open_xiaoai_server as device
 from music_search import normalize_keyword
 from player_control import get_volume, set_volume
+from wake_activity import ACTIVE, LISTENING, OFF, WakeActivity
 
 logger = logging.getLogger(__name__)
 ZONE = ZoneInfo("Asia/Shanghai")
@@ -120,6 +121,7 @@ class LocalVoice:
         self.wake_gate = None
         self.dispatch = dispatch
         self.recognition_history = deque(maxlen=30)
+        self.wake_activity = WakeActivity(root / f"{profile_id}-wake-activity.json")
         self.path = root / f"{profile_id}-settings.json"
         source = self.path if self.path.is_file() or profile_id != "new-speaker" else root / "settings.json"
         try:
@@ -341,6 +343,8 @@ class LocalVoice:
             self.wake_aec = None
 
     async def set_recording(self, enabled):
+        self.wake_activity.mark(None)
+        self.last_frame_at = 0
         self.close_wake_aec()
         self.wake_gate = None
         if enabled:
@@ -379,6 +383,8 @@ class LocalVoice:
             self.recording = False
             raise
         self.recording = enabled
+        if not enabled:
+            self.wake_activity.mark(OFF)
         logger.info("%s监听%s", self.wake_word, "已开启" if enabled else "已关闭（录音已停止）")
 
     async def sync(self):
@@ -388,6 +394,8 @@ class LocalVoice:
     async def sync_locked(self):
         connection = device.connection()
         if connection is not self.connection:
+            self.wake_activity.mark(None)
+            self.last_frame_at = 0
             device.unregister_fn("on_record")
             self.close_wake_aec()
             self.wake_gate = None
@@ -403,14 +411,23 @@ class LocalVoice:
             except Exception as exc:
                 self.error = "音箱录音控制失败或本地模型不可用"
                 logger.warning("%s: %s", self.error, exc)
+        if not connection or self.error or (self.recording and time.monotonic() - self.last_frame_at >= 3):
+            self.wake_activity.mark(None)
+        elif not self.recording:
+            self.wake_activity.mark(OFF)
 
+    async def wake_activity_for_day(self, day):
+        return self.wake_activity.snapshot(day)
 
     async def run(self):
         while True:
             await self.sync()
+            self.wake_activity.flush()
             await asyncio.sleep(1 if not self.error else 5)
 
     async def close(self):
+        self.wake_activity.mark(None)
+        self.wake_activity.flush(force=True)
         self.timer.cancel()
         await asyncio.gather(self.timer, return_exceptions=True)
         if self.recording and device.connection() is self.connection:
@@ -434,6 +451,8 @@ class LocalVoice:
         now = time.monotonic()
         self.last_frame_at = now
         skip = now < self.resume_at or (self.command and not self.command.done())
+        if skip:
+            self.wake_activity.mark(LISTENING)
         if skip and self.wake_aec is None:
             return
         np = self.np
@@ -443,6 +462,7 @@ class LocalVoice:
         if skip:
             return
         if self.capture is not None:
+            self.wake_activity.mark(LISTENING)
             chunks, started, last_voice = self.capture
             level = float(np.sqrt(np.mean(mono ** 2)))
             chunks.append(np.clip(mono * (8 / 32768), -1, 1))
@@ -464,9 +484,11 @@ class LocalVoice:
             playing = np.mean(reference * reference) >= self.wake_gate.PLAYBACK_MIN_RMS ** 2
             wake_input, resumed = self.wake_gate.process(wake_input, playing)
             if wake_input is None:
+                self.wake_activity.mark(LISTENING)
                 return
             if resumed:
                 self.kws.reset_stream(self.stream)
+        self.wake_activity.mark(ACTIVE)
         self.stream.accept_waveform(RATE, np.clip(wake_input * (8 / 32768), -1, 1))
         while self.kws.is_ready(self.stream):
             self.kws.decode_stream(self.stream)
