@@ -41,6 +41,12 @@
 
 监听开启期间，房间音频持续在可信局域网发往 NAS，NAS 只在唤醒后跑整句识别。不录音的需求应**关监听**，不是关闭网页或静音音箱。停用本地监听不影响原厂语音、网页播放和定时歌单。禁止公网转发设备 WebSocket 或音频端口；回环管理接口继续使用 worker 鉴权。不要自行修改 LAN 风险许可。
 
+## 卧室回声消除试点
+
+仅 `new-speaker`：NAS 以 ch0–2 的平均值作麦克风输入，ch3 作同步参考，每 10 ms 用 SpeexDSP 消回声，只将结果送给唤醒模型；命令转写仍使用原始麦克风。无参考的帧沿用原输入。客厅、阈值与音箱固件不变。
+
+把 Debian `libspeexdsp1` 与 NAS 架构匹配的运行库解包为 `local-voice/echo-deps/libspeexdsp.so.1`（在私有数据根下，不安装到系统），创建 `local-voice/new-speaker-wake-aec` 空标记后仅重载卧室 worker。删除标记并仅重载卧室即可回退；库不可用时保留原识别。验收比较同一首歌、相同音量和站位下的唤醒命中与误唤醒，不把离线信号验证当作真机效果。
+
 ## 操作、更新与验收顺序
 
 1. **先只读查状态。** 工具箱 → 小爱音乐 → 选设备 → 播放台 →「本地语音监听」，或在 `dsh-plugin` 下执行 `python3 scripts/xiaoai-local-voice.py --speaker living-room status`（卧室改用 `new-speaker`）。Agent 可用 `pocket_xiaoai` 的 `GET /profiles/<id>/local-voice`。`enabled` 是期望开关，`recording` 是 worker 的录音状态，`streaming` 才表示近期实际收到帧。只得到开始录音的应答不等于音频已到。

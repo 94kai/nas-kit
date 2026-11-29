@@ -7,6 +7,7 @@ import sys
 import time
 import unicodedata
 from datetime import datetime, timedelta, time as dtime
+from ctypes import CDLL, byref, c_int, c_void_p
 from zoneinfo import ZoneInfo
 
 import open_xiaoai_server as device
@@ -26,11 +27,54 @@ KWS_MODEL = "epoch-13-avg-2-chunk-16-left-64"
 CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]\Z")
 
 
+class WakeEchoCancel:
+    """Mono microphone and ch3 reference in synchronized 10 ms blocks."""
+    BLOCK = 160
+
+    def __init__(self, np, path):
+        self.np = np
+        self.lib = lib = CDLL(str(path))
+        lib.speex_echo_state_init.argtypes = [c_int, c_int]
+        lib.speex_echo_state_init.restype = c_void_p
+        lib.speex_echo_ctl.argtypes = [c_void_p, c_int, c_void_p]
+        lib.speex_echo_ctl.restype = c_int
+        lib.speex_echo_cancellation.argtypes = [c_void_p] * 4
+        lib.speex_echo_cancellation.restype = None
+        lib.speex_echo_state_destroy.argtypes = [c_void_p]
+        lib.speex_echo_state_destroy.restype = None
+        self.state = lib.speex_echo_state_init(self.BLOCK, 2048)
+        if not self.state:
+            raise OSError("无法初始化 SpeexDSP")
+        if lib.speex_echo_ctl(self.state, 24, byref(c_int(RATE))) != 0:
+            self.close()
+            raise OSError("无法设置 SpeexDSP 采样率")
+        self.tail = np.empty((2, 0), dtype=np.int16)
+
+    def close(self):
+        self.lib.speex_echo_state_destroy(self.state)
+
+    def process(self, mono, reference):
+        np = self.np
+        data = np.concatenate((self.tail, np.array([mono, reference], dtype=np.int16)), axis=1)
+        size = data.shape[1] // self.BLOCK * self.BLOCK
+        self.tail = data[:, size:].copy()
+        out = np.empty(size, dtype=np.int16)
+        for i in range(0, size, self.BLOCK):
+            mic, ref = data[:, i:i + self.BLOCK]
+            target = out[i:i + self.BLOCK]
+            self.lib.speex_echo_cancellation(self.state, mic.ctypes.data, ref.ctypes.data, target.ctypes.data)
+            if not ref.any():
+                target[:] = mic
+        return out.astype(np.float32)
+
+
 class LocalVoice:
     def __init__(self, root, profile_id, dispatch):
         self.root = root
         # 卧室 OH2P 的 ch3 只在自身播放时有信号，不能混入麦克风。
         self.mic_channels = 3 if profile_id == "new-speaker" else 6
+        self.wake_aec_flag = root / "new-speaker-wake-aec" if profile_id == "new-speaker" else None
+        self.wake_aec = None
         self.dispatch = dispatch
         self.path = root / f"{profile_id}-settings.json"
         source = self.path if self.path.is_file() or profile_id != "new-speaker" else root / "settings.json"
@@ -247,9 +291,21 @@ class LocalVoice:
         if self.kws is None:
             self.kws = self.build_spotter(self.wake_word, self.keyword_tokens(self.wake_word))
 
+    def close_wake_aec(self):
+        if self.wake_aec is not None:
+            self.wake_aec.close()
+            self.wake_aec = None
+
     async def set_recording(self, enabled):
+        self.close_wake_aec()
         if enabled:
             await asyncio.to_thread(self.load_models)
+            if self.wake_aec_flag is not None and self.wake_aec_flag.is_file():
+                try:
+                    self.wake_aec = WakeEchoCancel(self.np, self.root / "echo-deps" / "libspeexdsp.so.1")
+                    logger.info("卧室唤醒回声消除已启用（ch3）")
+                except OSError as exc:
+                    logger.warning("卧室回声消除不可用，继续使用原始麦克风信号: %s", exc)
             # A start timeout is ambiguous. Keep the connection marked as recording so
             # disabling still sends a stop; an unsuccessful stop closes this socket.
             self.recording = True
@@ -269,6 +325,7 @@ class LocalVoice:
                 raise RuntimeError(result.get("msg") or "音箱拒绝录音指令")
         except Exception:
             device.unregister_fn("on_record")
+            self.close_wake_aec()
             if connection:
                 connection.close()
             self.recording = False
@@ -284,6 +341,7 @@ class LocalVoice:
         connection = device.connection()
         if connection is not self.connection:
             device.unregister_fn("on_record")
+            self.close_wake_aec()
             self.connection = connection
             self.recording = False
             self.capture = self.stream = None
@@ -326,11 +384,15 @@ class LocalVoice:
             return
         now = time.monotonic()
         self.last_frame_at = now
-        if now < self.resume_at or (self.command and not self.command.done()):
+        skip = now < self.resume_at or (self.command and not self.command.done())
+        if skip and self.wake_aec is None:
             return
         np = self.np
         frames = np.frombuffer(pcm, dtype="<i2").astype(np.float32).reshape(-1, RECORD_CHANNELS)
         mono = frames[:, :self.mic_channels].mean(axis=1)
+        wake_mono = self.wake_aec.process(mono, frames[:, 3]) if self.wake_aec is not None else None
+        if skip:
+            return
         level = float(np.sqrt(np.mean(mono ** 2)))
         audio = np.clip(mono * (8 / 32768), -1, 1)
         if self.capture is not None:
@@ -347,6 +409,10 @@ class LocalVoice:
             else:
                 self.capture = chunks, started, last_voice
             return
+        if wake_mono is not None:
+            if not wake_mono.size:
+                return
+            audio = np.clip(wake_mono * (8 / 32768), -1, 1)
         self.stream.accept_waveform(RATE, audio)
         while self.kws.is_ready(self.stream):
             self.kws.decode_stream(self.stream)
