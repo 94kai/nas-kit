@@ -106,7 +106,15 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
               h('div', { className: 'pk-wrap' }, h('span', { className: 'pk-muted' }, '修正后：'), correctedText)) :
               h('div', { className: 'pk-wrap' }, text || '—'))))) : null);
   }
+  const wakeZooms = [[1440, '全天'], [360, '6 小时'], [60, '1 小时'], [15, '15 分钟']];
+  const wakeClock = minute => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+  function wakeWindow(minutes, elapsedMs, focus) {
+    const latest = Math.max(0, Math.min(1439, Math.ceil(elapsedMs / 60000) - 1));
+    const start = Math.floor(Math.max(0, Math.min(latest, focus ?? latest)) / minutes) * minutes;
+    return { start, end: start + minutes, latest };
+  }
   function WakeActivityPanel({ load, online }) {
+    const [zoom, setZoom] = React.useState(1440), [focus, setFocus] = React.useState(null);
     const [open, setOpen] = React.useState(false), [day, setDay] = React.useState('');
     const [data, setData] = React.useState(null), [error, setError] = React.useState('');
     React.useEffect(() => {
@@ -131,33 +139,54 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
     const duration = ms => { const m = Math.floor(ms / 60000); return m ? `${Math.floor(m / 60)} 小时 ${m % 60} 分` : `${Math.floor(ms / 1000)} 秒`; };
     const pct = (part, total) => total ? `${(100 * part / total).toFixed(1)}%` : '—';
     function chart(report) {
-      const totals = [0, 0, 0];
+      const elapsed = report.elapsedMs;
+      const { start, end, latest } = wakeWindow(zoom, elapsed, focus);
+      const visibleMs = Math.max(0, Math.min(zoom * 60000, elapsed - start * 60000));
+      const totals = [0, 0, 0], selectedTotals = [0, 0, 0];
+      const ticks = zoom === 15 ? 3 : 4;
       const bars = report.rows.map(([i, ...values]) => {
+        values.forEach((ms, k) => { totals[k] += ms; });
+        if (i < start || i >= end) return null;
         const cap = Math.min(60000, report.elapsedMs - i * 60000);
         if (cap <= 0) return null;
         let y = 0;
         return h('g', { key: i }, values.map((ms, k) => {
-          totals[k] += ms;
+          selectedTotals[k] += ms;
           const height = Math.min(Math.max(10 - y, 0), 10 * ms / cap), top = y;
           y += height;
           return height > 0 ? h('rect', { key: k, x: i, y: top, width: 1, height, fill: colors[k] }) : null;
         }));
       });
       const listening = totals[0] + totals[1], observed = listening + totals[2];
-      const elapsed = report.elapsedMs, incomplete = Math.max(0, elapsed - observed);
+      const incomplete = Math.max(0, elapsed - observed), selectedListening = selectedTotals[0] + selectedTotals[1];
+      const rangeLabel = `${wakeClock(start)} – ${wakeClock(end)}`;
+      const control = { minHeight: 44, minWidth: 44 };
+      const earlier = () => setFocus(start - zoom / 2);
+      const later = () => setFocus(end + zoom / 2 >= latest ? null : end + zoom / 2);
       return h(React.Fragment, null,
         h('p', { className: 'pk-wrap' }, h('strong', null, pct(totals[0], elapsed)), ' 占全天（今日按已过时间） · ', h('strong', null, pct(totals[0], listening)), ' 占实际监听时长'),
         h('p', { className: 'pk-muted pk-wrap' }, `模型 ${duration(totals[0])} · 监听 ${duration(listening)} · 无数据 ${duration(incomplete)}；全天比例按已记录的工作时长计算。`),
-        h('svg', { viewBox: '0 0 1440 10', preserveAspectRatio: 'none', role: 'img', 'aria-label': '全天唤醒模型运行时间条，从零点到二十四点；每列一分钟，颜色比例表示各状态时长', style: { display: 'block', width: '100%', height: 26, borderRadius: 4, border: '1px solid var(--pk-border, #d8dee6)' } },
-          h('rect', { x: 0, y: 0, width: elapsed / 60000, height: 10, fill: colors[3] }), bars),
-        h('div', { className: 'pk-muted', style: { display: 'flex', justifyContent: 'space-between' } }, ['00:00', '06:00', '12:00', '18:00', '24:00'].map(t => h('span', { key: t }, t))),
+        h('div', { className: 'pk-actions', role: 'group', 'aria-label': '时间条缩放' }, wakeZooms.map(([minutes, label]) =>
+          h('button', { key: minutes, type: 'button', style: control, 'aria-pressed': zoom === minutes, onClick: () => { setZoom(minutes); if (minutes === 1440) setFocus(null); } }, label))),
+        zoom === 1440 ? null : h(React.Fragment, null,
+          h('div', { className: 'pk-actions', role: 'group', 'aria-label': '浏览时间段' },
+            h('button', { type: 'button', disabled: start === 0, style: control, onClick: earlier }, '上一段'),
+            h('strong', { role: 'status' }, rangeLabel),
+            h('button', { type: 'button', disabled: end > latest, style: control, onClick: later }, '下一段')),
+          h('p', { className: 'pk-muted pk-wrap' }, `该时段模型运行 ${duration(selectedTotals[0])} · 占该时段 ${pct(selectedTotals[0], visibleMs)} · 占该时段监听 ${pct(selectedTotals[0], selectedListening)}`)),
+        h('svg', { viewBox: `${start} 0 ${zoom} 10`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `唤醒模型运行时间条，${rangeLabel}；每列一分钟，颜色比例表示各状态时长`, style: { display: 'block', width: '100%', height: zoom === 1440 ? 26 : 34, borderRadius: 4, border: '1px solid var(--pk-border, #d8dee6)' } },
+          h('rect', { x: start, y: 0, width: visibleMs / 60000, height: 10, fill: colors[3] }), bars),
+        h('div', { className: 'pk-muted', style: { display: 'flex', justifyContent: 'space-between' } }, Array.from({ length: ticks + 1 }, (_, i) => {
+          const t = wakeClock(start + i * zoom / ticks);
+          return h('span', { key: t }, t);
+        })),
         h('div', { className: 'pk-actions pk-wrap', 'aria-label': '时间条图例' }, labels.map((label, i) => h('span', { key: label, className: 'pk-muted' }, h('span', { 'aria-hidden': 'true', style: { color: colors[i] } }, '■ '), label))));
     }
     return h('details', { className: 'pk-auto-help', onToggle: event => setOpen(event.currentTarget.open) },
       h('summary', { style: { minHeight: 44, alignContent: 'center' } }, '唤醒模型运行统计'),
       open ? h(React.Fragment, null,
         h('p', { className: 'pk-muted pk-wrap' }, '北京时间 · 最近 7 天 · 每分钟汇总 · 工作时长不是 CPU 时间'),
-        data ? h('label', null, '查看日期 ', h('input', { type: 'date', value: day || data.day, min: data.firstDay, max: data.today, style: { minHeight: 44 }, onChange: event => setDay(event.target.value) })) : null,
+        data ? h('label', null, '查看日期 ', h('input', { type: 'date', value: day || data.day, min: data.firstDay, max: data.today, style: { minHeight: 44 }, onChange: event => { setDay(event.target.value); setFocus(null); } })) : null,
         !online || error || !data || (day && data.day !== day) ? h('p', { className: 'pk-muted', role: 'status' }, !online ? '语音服务未在线。' : error || '正在读取统计…') : chart(data)) : null);
   }
   function ConfigDialog({ onClose, busy, formId, children }) {
