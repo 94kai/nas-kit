@@ -27,6 +27,16 @@ def is_connected():
     return bool(_active_writer and not _active_writer.is_closing())
 
 
+def _unmask_payload(payload, mask):
+    size = len(payload)
+    block = 64 * 1024  # A multiple of four keeps the mask phase at chunk boundaries.
+    if size > block:
+        return b"".join(_unmask_payload(payload[i:i + block], mask) for i in range(0, size, block))
+    words, rem = divmod(size, 4)
+    key = mask * words + mask[:rem]
+    return (int.from_bytes(payload, "little") ^ int.from_bytes(key, "little")).to_bytes(size, "little")
+
+
 async def _read_frame(reader):
     header = await reader.readexactly(2)
     first, second = header
@@ -42,7 +52,7 @@ async def _read_frame(reader):
     mask = await reader.readexactly(4) if second & 0x80 else None
     payload = await reader.readexactly(length)
     if mask:
-        payload = bytes(value ^ mask[index % 4] for index, value in enumerate(payload))
+        payload = _unmask_payload(payload, mask)
     return fin, opcode, payload
 
 

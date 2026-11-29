@@ -27,6 +27,8 @@
 | 指令分派、原厂播放时被动让出、语音和定时歌单 | [`worker_bridge.py`](../../features/xiaoai/worker_bridge.py)、[`automation_runtime.py`](../../features/xiaoai/automation_runtime.py) |
 | 搜索、语音点歌兜底、NAS 切歌与播放器控制 | [`music_search.py`](../../features/xiaoai/runtime/music_search.py)、[`main.py`](../../features/xiaoai/runtime/main.py)、[`player_control.py`](../../features/xiaoai/runtime/player_control.py) |
 
+NAS 对接收的 WebSocket 消息批量解掩码，降低音频收包 CPU；音箱协议、帧大小与采样率不变。
+
 ## 本地资产与配置
 
 以 `dsh-plugin` 为工作目录，私有根是 `.local/data/xiaoai-music/`。不要把 `.local`、模型、配置、日志或 worker token 提交、打包、回显。两台音箱分别是 `living-room`（客厅）和 `new-speaker`（卧室）。每台有自己的连接、录音状态和调度，共用模型文件但各自加载模型。
