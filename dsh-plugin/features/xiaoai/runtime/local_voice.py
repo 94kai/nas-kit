@@ -16,9 +16,7 @@ from player_control import get_volume, set_volume
 logger = logging.getLogger(__name__)
 ZONE = ZoneInfo("Asia/Shanghai")
 RATE = 16000
-# 8 路采集里 0-5 是麦克风，6/7 是播放参考（同一路复制），丢掉参考再收音。
 RECORD_CHANNELS = 8
-MIC_CHANNELS = 6
 RECORD_CONFIG = {"pcm": "noop", "channels": RECORD_CHANNELS, "bits_per_sample": 16,
                  "sample_rate": RATE, "period_size": 160, "buffer_size": 480}
 DEFAULT_WAKE_WORD = "理想同学"
@@ -31,6 +29,8 @@ CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]\Z")
 class LocalVoice:
     def __init__(self, root, profile_id, dispatch):
         self.root = root
+        # 卧室 OH2P 的 ch3 只在自身播放时有信号，不能混入麦克风。
+        self.mic_channels = 3 if profile_id == "new-speaker" else 6
         self.dispatch = dispatch
         self.path = root / f"{profile_id}-settings.json"
         source = self.path if self.path.is_file() or profile_id != "new-speaker" else root / "settings.json"
@@ -330,7 +330,7 @@ class LocalVoice:
             return
         np = self.np
         frames = np.frombuffer(pcm, dtype="<i2").astype(np.float32).reshape(-1, RECORD_CHANNELS)
-        mono = frames[:, :MIC_CHANNELS].mean(axis=1)
+        mono = frames[:, :self.mic_channels].mean(axis=1)
         level = float(np.sqrt(np.mean(mono ** 2)))
         audio = np.clip(mono * (8 / 32768), -1, 1)
         if self.capture is not None:
