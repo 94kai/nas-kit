@@ -182,8 +182,8 @@ class LocalVoice:
         return clean
 
     def keyword_tokens(self, word):
-        if not re.fullmatch(r"[\u4e00-\u9fff]{3,8}", word):
-            raise ValueError("唤醒词请输入 3–8 个汉字，建议 4–6 字")
+        if not re.fullmatch(r"[\u4e00-\u9fff]{2,8}", word):
+            raise ValueError("唤醒词请输入 2–8 个汉字")
         if word == DEFAULT_WAKE_WORD:
             return DEFAULT_WAKE_TOKENS
         try:

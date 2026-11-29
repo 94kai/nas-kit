@@ -454,8 +454,8 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
             event.preventDefault();
             updateLocalVoice({ wakeWord: String(new FormData(event.currentTarget).get('wakeWord') ?? '') });
           } },
-            h('label', null, '当前音箱的唤醒词', h('input', { name: 'wakeWord', defaultValue: voice.wakeWord, pattern: '[一-鿿]{3,8}', minLength: 3, maxLength: 8, required: true, autoComplete: 'off' })),
-            h('p', { className: 'pk-muted' }, '填 3–8 个汉字，建议 4–6 字。两台音箱可以用不同的词，保存不会打断播放。'),
+            h('label', null, '当前音箱的唤醒词', h('input', { name: 'wakeWord', defaultValue: voice.wakeWord, pattern: '[一-鿿]{2,8}', minLength: 2, maxLength: 8, required: true, autoComplete: 'off' })),
+            h('p', { className: 'pk-muted' }, '填 2–8 个汉字。两字词可能更容易误唤醒。两台音箱可以用不同的词，保存不会打断播放。'),
             h('button', { type: 'submit', disabled: disabled || !online }, '保存唤醒词'))),
         h('details', { key: `${selected}:schedule`, className: 'pk-auto-help' }, h('summary', null, rules.length ? `监听时段 · ${rules.length} 条` : '设置监听时段'),
           h('div', { className: 'pk-form' },
