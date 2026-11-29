@@ -404,27 +404,24 @@ class LocalVoice:
         wake_mono = self.wake_aec.process(mono, frames[:, self.reference_channel]) if self.wake_aec is not None else None
         if skip:
             return
-        level = float(np.sqrt(np.mean(mono ** 2)))
-        audio = np.clip(mono * (8 / 32768), -1, 1)
         if self.capture is not None:
             chunks, started, last_voice = self.capture
-            chunks.append(audio)
+            level = float(np.sqrt(np.mean(mono ** 2)))
+            chunks.append(np.clip(mono * (8 / 32768), -1, 1))
             if level >= 40 and now >= self.cue_until:
                 last_voice = now
             if now - started >= 4.5 or (last_voice and now - last_voice >= 0.65) or (not last_voice and now - started >= 3.0):
                 self.capture = None
                 audio_all = np.concatenate(chunks)
-                logger.info("收音结束: 时长=%.2f秒 人声=%.2f秒 峰值=%.3f", now - started,
-                            last_voice - started if last_voice else 0, float(np.max(np.abs(audio_all))))
+                logger.info("收音结束: 时长=%.2f秒", now - started)
                 self.command = asyncio.create_task(self.handle_command(audio_all))
             else:
                 self.capture = chunks, started, last_voice
             return
-        if wake_mono is not None:
-            if not wake_mono.size:
-                return
-            audio = np.clip(wake_mono * (8 / 32768), -1, 1)
-        self.stream.accept_waveform(RATE, audio)
+        wake_input = mono if wake_mono is None else wake_mono
+        if not wake_input.size:
+            return
+        self.stream.accept_waveform(RATE, np.clip(wake_input * (8 / 32768), -1, 1))
         while self.kws.is_ready(self.stream):
             self.kws.decode_stream(self.stream)
             if self.kws.get_result(self.stream):
