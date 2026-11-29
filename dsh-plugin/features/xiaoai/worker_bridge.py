@@ -137,6 +137,9 @@ class Runtime:
                 logger.info("设备播放状态: %s", data.get("data"))
                 if data.get("data") == "Paused":
                     asyncio.create_task(cls.release_queue(song, "播放被暂停"))
+                elif data.get("data") == "Idle" and PROFILE["id"] == "new-speaker":
+                    # 卧室 OH2P 的实体暂停键可上报 Idle，而非 Paused。
+                    asyncio.create_task(cls.release_queue(song, "卧室播放提前停止"))
                 return
             if kind != "instruction":
                 return
@@ -163,6 +166,8 @@ class Runtime:
                 return  # 刚由 NAS 发起播放，忽略切换过程中的过渡暂停
             if reason == "播放被暂停" and now > App.play_deadline - 2.0:
                 return  # 歌曲自然播完，交给切歌计时器
+            if reason == "卧室播放提前停止" and now >= App.play_deadline - App.timer_buffer_sec - 2.0:
+                return  # 自然结束也上报 Idle，预留时长误差及计时器缓冲
             await App._clear_queue_unlocked(stop_device=False)
             logger.info("检测到中断（%s），停止 NAS 队列与切歌计时", reason)
 
