@@ -79,12 +79,40 @@ class WakeEchoCancel:
         return out
 
 
+class QuietWakeGate:
+    """Skip wake inference in quiet rooms without discarding the speech onset."""
+    PREROLL = RATE // 2
+    HOLD = RATE
+    MIN_RMS = 12  # PCM16 input, not the scaled model waveform.
+
+    def __init__(self, np):
+        self.np = np
+        self.before = np.empty(0, dtype=np.float32)
+        self.remaining = 0
+
+    def process(self, samples, playing):
+        if playing or self.np.mean(samples * samples) >= self.MIN_RMS ** 2:
+            self.remaining = self.HOLD
+            if self.before.size:
+                samples = self.np.concatenate((self.before, samples))
+                self.before = self.np.empty(0, dtype=self.np.float32)
+                return samples, True
+        elif self.remaining:
+            self.remaining = max(0, self.remaining - samples.size)
+        else:
+            self.before = self.np.concatenate((self.before, samples))[-self.PREROLL:]
+            return None, False
+        return samples, False
+
+
 class LocalVoice:
     def __init__(self, root, profile_id, dispatch):
         self.root = root
         self.mic_channels, self.reference_channel = WAKE_CHANNELS.get(profile_id, (6, None))
         self.wake_aec_flag = root / f"{profile_id}-wake-aec" if self.reference_channel is not None else None
         self.wake_aec = None
+        self.wake_gate_flag = root / "new-speaker-wake-gate" if profile_id == "new-speaker" else None
+        self.wake_gate = None
         self.dispatch = dispatch
         self.recognition_history = deque(maxlen=30)
         self.path = root / f"{profile_id}-settings.json"
@@ -309,8 +337,12 @@ class LocalVoice:
 
     async def set_recording(self, enabled):
         self.close_wake_aec()
+        self.wake_gate = None
         if enabled:
             await asyncio.to_thread(self.load_models)
+            if self.wake_gate_flag is not None and self.wake_gate_flag.is_file():
+                self.wake_gate = QuietWakeGate(self.np)
+                logger.info("卧室安静时唤醒门控已启用")
             if self.wake_aec_flag is not None and self.wake_aec_flag.is_file():
                 try:
                     self.wake_aec = WakeEchoCancel(self.np, self.root / "echo-deps" / "libspeexdsp.so.1")
@@ -353,6 +385,7 @@ class LocalVoice:
         if connection is not self.connection:
             device.unregister_fn("on_record")
             self.close_wake_aec()
+            self.wake_gate = None
             self.connection = connection
             self.recording = False
             self.capture = self.stream = None
@@ -421,6 +454,12 @@ class LocalVoice:
         wake_input = mono if wake_mono is None else wake_mono
         if not wake_input.size:
             return
+        if self.wake_gate is not None:
+            wake_input, resumed = self.wake_gate.process(wake_input, frames[:, self.reference_channel].any())
+            if wake_input is None:
+                return
+            if resumed:
+                self.kws.reset_stream(self.stream)
         self.stream.accept_waveform(RATE, np.clip(wake_input * (8 / 32768), -1, 1))
         while self.kws.is_ready(self.stream):
             self.kws.decode_stream(self.stream)

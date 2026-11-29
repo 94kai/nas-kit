@@ -52,6 +52,12 @@
 
 把 Debian `libspeexdsp1` 与 NAS 架构匹配的运行库解包为 `local-voice/echo-deps/libspeexdsp.so.1`（在私有数据根下，不安装到系统），创建对应私有空标记 `local-voice/new-speaker-wake-aec`（卧室）或 `local-voice/living-room-wake-aec`（客厅），然后只重载对应 worker。删除对应标记并重载该 worker 即可回退；库不可用时保留原识别。两台均已启用，用户已在真机试用确认。
 
+## 卧室静音门控（试点）
+
+仅卧室 `new-speaker` 支持。私有数据根下创建 `local-voice/new-speaker-wake-gate` 后重载卧室语音 worker 启用；删除该标记并重载即可回退，不影响回声消除。无标记则沿用连续唤醒推理。
+
+在不播放时，以未缩放 PCM16 的 RMS 12 为发声门槛；有声音时补入最近半秒，尾部保留约 1 秒继续推理。播放参考有信号时继续原来的唤醒处理。仅把半秒音频放在内存，未减少音箱上传；需对比安静时 CPU 和轻声、远距离唤醒漏检。
+
 ## 操作、更新与验收顺序
 
 1. **先只读查状态。** 工具箱 → 小爱音乐 → 选设备 → 播放台 →「本地语音监听」，或在 `dsh-plugin` 下执行 `python3 scripts/xiaoai-local-voice.py --speaker living-room status`（卧室改用 `new-speaker`）。Agent 可用 `pocket_xiaoai` 的 `GET /profiles/<id>/local-voice`。`enabled` 是期望开关，`recording` 是 worker 的录音状态，`streaming` 才表示近期实际收到帧。只得到开始录音的应答不等于音频已到。
