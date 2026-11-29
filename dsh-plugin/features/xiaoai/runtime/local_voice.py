@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 ZONE = ZoneInfo("Asia/Shanghai")
 RATE = 16000
 RECORD_CHANNELS = 8
+# 采集声道数不变；各设备分别指定麦克风路数和播放参考。
+WAKE_CHANNELS = {"new-speaker": (3, 3), "living-room": (6, 6)}
 RECORD_CONFIG = {"pcm": "noop", "channels": RECORD_CHANNELS, "bits_per_sample": 16,
                  "sample_rate": RATE, "period_size": 160, "buffer_size": 480}
 DEFAULT_WAKE_WORD = "理想同学"
@@ -29,7 +31,7 @@ CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]\Z")
 
 
 class WakeEchoCancel:
-    """Mono microphone and ch3 reference in synchronized 10 ms blocks."""
+    """Mono microphone and playback reference in synchronized 10 ms blocks."""
     BLOCK = 160
     TAIL_BLOCKS = 30  # 停播后保留 300 ms 的回声尾音处理。
 
@@ -80,9 +82,8 @@ class WakeEchoCancel:
 class LocalVoice:
     def __init__(self, root, profile_id, dispatch):
         self.root = root
-        # 卧室 OH2P 的 ch3 只在自身播放时有信号，不能混入麦克风。
-        self.mic_channels = 3 if profile_id == "new-speaker" else 6
-        self.wake_aec_flag = root / "new-speaker-wake-aec" if profile_id == "new-speaker" else None
+        self.mic_channels, self.reference_channel = WAKE_CHANNELS.get(profile_id, (6, None))
+        self.wake_aec_flag = root / f"{profile_id}-wake-aec" if self.reference_channel is not None else None
         self.wake_aec = None
         self.dispatch = dispatch
         self.recognition_history = deque(maxlen=30)
@@ -313,9 +314,9 @@ class LocalVoice:
             if self.wake_aec_flag is not None and self.wake_aec_flag.is_file():
                 try:
                     self.wake_aec = WakeEchoCancel(self.np, self.root / "echo-deps" / "libspeexdsp.so.1")
-                    logger.info("卧室唤醒回声消除已启用（ch3）")
+                    logger.info("唤醒回声消除已启用（ch%d）", self.reference_channel)
                 except OSError as exc:
-                    logger.warning("卧室回声消除不可用，继续使用原始麦克风信号: %s", exc)
+                    logger.warning("回声消除不可用，继续使用原始麦克风信号: %s", exc)
             # A start timeout is ambiguous. Keep the connection marked as recording so
             # disabling still sends a stop; an unsuccessful stop closes this socket.
             self.recording = True
@@ -400,7 +401,7 @@ class LocalVoice:
         np = self.np
         frames = np.frombuffer(pcm, dtype="<i2").astype(np.float32).reshape(-1, RECORD_CHANNELS)
         mono = frames[:, :self.mic_channels].mean(axis=1)
-        wake_mono = self.wake_aec.process(mono, frames[:, 3]) if self.wake_aec is not None else None
+        wake_mono = self.wake_aec.process(mono, frames[:, self.reference_channel]) if self.wake_aec is not None else None
         if skip:
             return
         level = float(np.sqrt(np.mean(mono ** 2)))

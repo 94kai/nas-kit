@@ -41,11 +41,11 @@
 
 监听开启期间，房间音频持续在可信局域网发往 NAS，NAS 只在唤醒后跑整句识别。不录音的需求应**关监听**，不是关闭网页或静音音箱。停用本地监听不影响原厂语音、网页播放和定时歌单。禁止公网转发设备 WebSocket 或音频端口；回环管理接口继续使用 worker 鉴权。不要自行修改 LAN 风险许可。
 
-## 卧室回声消除试点
+## 双设备回声消除
 
-仅 `new-speaker`：NAS 以 ch0–2 的平均值作麦克风输入，ch3 作同步参考，每 10 ms 用 SpeexDSP 消回声，只将结果送给唤醒模型；命令转写仍使用原始麦克风。参考连续为零满 300 ms 后旁路 SpeexDSP，直接使用麦克风；参考恢复即重新处理，保留滤波状态。客厅、阈值与音箱固件不变。
+卧室 `new-speaker` 用 ch0–2 作麦克风、ch3 作参考；客厅 `living-room` 用 ch0–5 作麦克风、ch6 作参考（实测 ch7 与 ch6 逐样本一致）。NAS 将相应麦克风取平均，每 10 ms 用同一套 SpeexDSP 消回声，只将结果送给唤醒模型；命令转写仍使用原始麦克风。参考连续为零满 300 ms 后旁路 SpeexDSP，直接使用麦克风；参考恢复即重新处理，保留滤波状态。唤醒阈值与音箱固件不变。
 
-把 Debian `libspeexdsp1` 与 NAS 架构匹配的运行库解包为 `local-voice/echo-deps/libspeexdsp.so.1`（在私有数据根下，不安装到系统），创建 `local-voice/new-speaker-wake-aec` 空标记后仅重载卧室 worker。删除标记并仅重载卧室即可回退；库不可用时保留原识别。验收比较同一首歌、相同音量和站位下的唤醒命中与误唤醒，不把离线信号验证当作真机效果。
+把 Debian `libspeexdsp1` 与 NAS 架构匹配的运行库解包为 `local-voice/echo-deps/libspeexdsp.so.1`（在私有数据根下，不安装到系统），创建对应私有空标记 `local-voice/new-speaker-wake-aec`（卧室）或 `local-voice/living-room-wake-aec`（客厅），然后只重载对应 worker。删除对应标记并重载该 worker 即可回退；库不可用时保留原识别。验收比较同一首歌、相同音量和站位下的唤醒命中与误唤醒，不把离线信号验证当作真机效果。
 
 ## 操作、更新与验收顺序
 
