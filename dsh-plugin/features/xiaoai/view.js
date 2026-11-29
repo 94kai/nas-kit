@@ -419,10 +419,22 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
     }
     function playerPanel() {
       const currentTitle = profile?.currentSong ? profile.currentSong.replace(/\.[^./]+$/, '') : '';
+      const upcoming = (profile?.queue || []).filter(item => !item.current);
+      const queueSize = profile?.queueSize ?? upcoming.length;
+      const queueStatus = !online || !connected ? '音箱未连接' : queueSize ? `待播 ${queueSize} 首` :
+        !currentTitle ? '不会自动续播' : profile.playMode === 'loop-one' ? '当前曲目将重播' :
+        profile.playMode === 'loop-all' ? '播完将重新循环' : profile.playMode === 'shuffle' ? '播完将重新随机' : '当前曲目播完即停止';
+      const showQueue = online && connected && upcoming.length > 0;
       const modes = [['sequence', '顺序播放'], ['loop-all', '列表循环'], ['loop-one', '单曲循环'], ['shuffle', '随机播放']];
       return h('section', { className: 'pk-panel' },
         currentTitle ? h('div', { className: 'pk-now' }, h('div', { className: 'pk-now-art', 'aria-hidden': 'true' }, '♪'), h('div', { className: 'pk-now-text' }, h('span', { className: 'pk-now-sub' }, '正在播放'), h('strong', { className: 'pk-now-title' }, h(MarqueeTitle, { text: currentTitle, active: true, className: 'pk-now-title-text' })))) : h('h2', null, '当前未播放'),
-        h('p', { className: 'pk-muted' }, `曲库 ${profile?.librarySize ?? '—'} 首 · 播放列表 ${collection.playlist.length} 首${refreshing ? ' · 正在刷新曲库' : ''}`),
+        h('p', { className: 'pk-muted' }, `曲库 ${profile?.librarySize ?? '—'} 首 · 保存列表 ${collection.playlist.length} 首${refreshing ? ' · 正在刷新曲库' : ''}`),
+        showQueue ? h('details', { key: `queue:${selected}`, className: 'pk-auto-help' },
+          h('summary', { style: { minHeight: 44, alignContent: 'center' } }, h('span', { role: 'status' }, `自动切歌 · ${queueStatus}`)),
+          h('p', { className: 'pk-muted' }, '这是 NAS 正在使用的队列，不是下方保存的播放列表。'),
+          h('ol', { className: 'pk-wrap' }, upcoming.map((item, index) => h('li', { key: `${index}:${item.path}` }, item.name.replace(/\.[^./]+$/, '')))),
+          queueSize > upcoming.length ? h('p', { className: 'pk-muted' }, `另有 ${queueSize - upcoming.length} 首未显示`) : null)
+          : h('p', { className: 'pk-muted', role: 'status' }, `自动切歌 · ${queueStatus}`),
         h('nav', { className: 'pk-tabs pk-modes', 'aria-label': '播放模式' }, modes.map(([id, label]) => h('button', { type: 'button', key: id, 'aria-pressed': playMode === id, onClick: () => changeMode(id) }, label))),
         volumeRow(value => musicAction('volume', { volume: value }, '音量请求已发送'), unavailable),
         currentTitle ? h('div', { className: 'pk-actions' },
