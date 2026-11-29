@@ -85,6 +85,7 @@ class QuietWakeGate:
     HOLD = RATE
     OPEN_SAMPLES = RATE * 40 // 1000
     MIN_RMS = 12  # PCM16 input, not the scaled model waveform.
+    PLAYBACK_MIN_RMS = 8  # Ignore the low-level reference signal while stopped.
 
     def __init__(self, np):
         self.np = np
@@ -459,7 +460,9 @@ class LocalVoice:
         if not wake_input.size:
             return
         if self.wake_gate is not None:
-            wake_input, resumed = self.wake_gate.process(wake_input, frames[:, self.reference_channel].any())
+            reference = frames[:, self.reference_channel]
+            playing = np.mean(reference * reference) >= self.wake_gate.PLAYBACK_MIN_RMS ** 2
+            wake_input, resumed = self.wake_gate.process(wake_input, playing)
             if wake_input is None:
                 return
             if resumed:
