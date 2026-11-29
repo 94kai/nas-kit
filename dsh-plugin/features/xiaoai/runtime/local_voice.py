@@ -83,15 +83,19 @@ class QuietWakeGate:
     """Skip wake inference in quiet rooms without discarding the speech onset."""
     PREROLL = RATE // 2
     HOLD = RATE
+    OPEN_SAMPLES = RATE * 40 // 1000
     MIN_RMS = 12  # PCM16 input, not the scaled model waveform.
 
     def __init__(self, np):
         self.np = np
         self.before = np.empty(0, dtype=np.float32)
         self.remaining = 0
+        self.above = 0
 
     def process(self, samples, playing):
-        if playing or self.np.mean(samples * samples) >= self.MIN_RMS ** 2:
+        loud = not playing and self.np.mean(samples * samples) >= self.MIN_RMS ** 2
+        self.above = min(self.above + samples.size, self.OPEN_SAMPLES) if loud else 0
+        if playing or self.above >= self.OPEN_SAMPLES:
             self.remaining = self.HOLD
             if self.before.size:
                 samples = self.np.concatenate((self.before, samples))
