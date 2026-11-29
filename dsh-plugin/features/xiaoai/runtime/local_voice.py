@@ -30,6 +30,7 @@ CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]\Z")
 class WakeEchoCancel:
     """Mono microphone and ch3 reference in synchronized 10 ms blocks."""
     BLOCK = 160
+    TAIL_BLOCKS = 30  # 停播后保留 300 ms 的回声尾音处理。
 
     def __init__(self, np, path):
         self.np = np
@@ -48,24 +49,31 @@ class WakeEchoCancel:
         if lib.speex_echo_ctl(self.state, 24, byref(c_int(RATE))) != 0:
             self.close()
             raise OSError("无法设置 SpeexDSP 采样率")
-        self.tail = np.empty((2, 0), dtype=np.int16)
+        self.tail = np.empty((2, 0), dtype=np.float32)
+        self.tail_blocks = 0
 
     def close(self):
         self.lib.speex_echo_state_destroy(self.state)
 
     def process(self, mono, reference):
         np = self.np
-        data = np.concatenate((self.tail, np.array([mono, reference], dtype=np.int16)), axis=1)
+        data = np.concatenate((self.tail, np.array([mono, reference], dtype=np.float32)), axis=1)
         size = data.shape[1] // self.BLOCK * self.BLOCK
         self.tail = data[:, size:].copy()
-        out = np.empty(size, dtype=np.int16)
+        out = data[0, :size].copy()
         for i in range(0, size, self.BLOCK):
-            mic, ref = data[:, i:i + self.BLOCK]
-            target = out[i:i + self.BLOCK]
+            block = data[:, i:i + self.BLOCK]
+            if block[1].any():
+                self.tail_blocks = self.TAIL_BLOCKS
+            elif self.tail_blocks:
+                self.tail_blocks -= 1
+            else:
+                continue
+            mic, ref = block.astype(np.int16)
+            target = np.empty(self.BLOCK, dtype=np.int16)
             self.lib.speex_echo_cancellation(self.state, mic.ctypes.data, ref.ctypes.data, target.ctypes.data)
-            if not ref.any():
-                target[:] = mic
-        return out.astype(np.float32)
+            out[i:i + self.BLOCK] = target
+        return out
 
 
 class LocalVoice:
