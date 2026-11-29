@@ -115,10 +115,10 @@ class LocalVoice:
     def __init__(self, root, profile_id, dispatch):
         self.root = root
         self.mic_channels, self.reference_channel = WAKE_CHANNELS.get(profile_id, (6, None))
-        self.wake_aec_flag = root / f"{profile_id}-wake-aec" if self.reference_channel is not None else None
-        self.wake_aec = None
-        self.wake_gate_flag = root / "new-speaker-wake-gate" if profile_id == "new-speaker" else None
-        self.wake_gate = None
+        has_reference = self.reference_channel is not None
+        self.wake_aec_flag = root / f"{profile_id}-wake-aec" if has_reference else None
+        self.wake_gate_flag = root / f"{profile_id}-wake-gate" if has_reference else None
+        self.wake_aec = self.wake_gate = None
         self.dispatch = dispatch
         self.recognition_history = deque(maxlen=30)
         self.wake_activity = WakeActivity(root / f"{profile_id}-wake-activity.json")
@@ -351,7 +351,7 @@ class LocalVoice:
             await asyncio.to_thread(self.load_models)
             if self.wake_gate_flag is not None and self.wake_gate_flag.is_file():
                 self.wake_gate = QuietWakeGate(self.np)
-                logger.info("卧室安静时唤醒门控已启用")
+                logger.info("静音唤醒门控已启用（ch%d）", self.reference_channel)
             if self.wake_aec_flag is not None and self.wake_aec_flag.is_file():
                 try:
                     self.wake_aec = WakeEchoCancel(self.np, self.root / "echo-deps" / "libspeexdsp.so.1")
