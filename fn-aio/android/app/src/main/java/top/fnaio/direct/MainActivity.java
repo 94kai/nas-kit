@@ -70,6 +70,8 @@ public class MainActivity extends Activity {
     private AccessRoute route;
     private SharedPreferences preferences;
     private boolean active, recovering, probing, destroyed, clearHistoryOnFinish, clearRecoveryHistory;
+    /** 已经上报过「前台」的服务根地址；切换、离开时对它补一次「后台」。 */
+    private String presenceBase;
     private boolean menuExpanded, positionReady;
     private int generation;
     private long recoveryDeadline, dragGuardUntil;
@@ -396,7 +398,23 @@ public class MainActivity extends Activity {
 
     private void openTarget() {
         generation++; recovering = false; clearRecoveryHistory = false; handler.removeCallbacks(probeTask);
-        web.loadUrl(entryUrl());
+        web.loadUrl(entryUrl()); syncPresence();
+    }
+
+    /** 前后台切换或切导航后，把当前导航对应的 DSH 的前台状态同步一次。 */
+    private void syncPresence() {
+        if (!active || route == null) return;
+        String next = Presence.baseUrl(route.entry());
+        if (next == null || next.equals(presenceBase)) return;
+        if (presenceBase != null) Presence.report(presenceBase, false);
+        presenceBase = next;
+        Presence.report(next, true);
+    }
+
+    /** 离开 App：对当前 DSH 上报后台，之后的重启或补报由下一次切换负责。 */
+    private void dropPresence() {
+        if (presenceBase != null) Presence.report(presenceBase, false);
+        presenceBase = null;
     }
     private void beginRecovery() {
         if (route == null || !route.requiresNasLogin() || recovering) return;
@@ -859,10 +877,10 @@ public class MainActivity extends Activity {
         }
     }
     @Override protected void onResume() {
-        super.onResume(); active = true; web.onResume(); downloads.resume(); scheduleProbe(1000);
+        super.onResume(); active = true; web.onResume(); downloads.resume(); scheduleProbe(1000); syncPresence();
     }
     @Override protected void onPause() {
-        active = false; generation++; handler.removeCallbacks(probeTask);
+        dropPresence(); active = false; generation++; handler.removeCallbacks(probeTask);
         CookieManager.getInstance().flush(); downloads.pause(); web.onPause(); super.onPause();
     }
     @Override protected void onDestroy() {

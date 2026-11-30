@@ -1,0 +1,22 @@
+{
+  "name": "@local/done-notify",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "任务完成提醒：App 不在前台时，一轮任务结束经 clawbot 发微信",
+  "exports": {
+    ".": "./host.js",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "host.js",
+    "cordis.patch.yml",
+    "README.md",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

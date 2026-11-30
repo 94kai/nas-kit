@@ -85,7 +85,7 @@ npm run build
 
 - Plugin Manager 直接 install 返回 already-installed，未发生安装变更。随后对已启用的 `@local/pocket-kit` 执行 `set_bundle enabled:true`，成功重新组合新增 Host，返回 applied、无 warnings；无需卸载重装、无依赖安装、无宿主文件修改、无服务重启。
 - 构建后仅对客户端载体 `include:pocket-kit` 停用/启用一次，两次均 applied；最终它与 `include:pocket-kit-aside-note` 均 enabled/active，其他工具箱 Host 和原 `include:dsh-aside-note` 仍 active。未承诺客户端自动热更新，需刷新原 GUI。
-- 从当前执行环境请求既有 `https://dsh.xuekai.top:8888/` 失败（curl exit 7，IPv6地址该端口连接失败），因此未完成线上 HTTP/匿名鉴权探测；没有修改网关、监听或启动替代服务器。Host active 与隔离 HTTP 测试不等于真实页面验收。
+- 从当前执行环境请求既有 `https://<DSH 域名>:<端口>/` 失败（curl exit 7，IPv6地址该端口连接失败），因此未完成线上 HTTP/匿名鉴权探测；没有修改网关、监听或启动替代服务器。Host active 与隔离 HTTP 测试不等于真实页面验收。
 - 回滚：可通过 Plugin Manager 仅停用 `include:pocket-kit-aside-note`；恢复旧客户端需恢复变更前功能装配并构建、重载客户端，不删除服务端私人目录。原插件及其浏览器数据保持不变，但新写入的服务端便笺不会自动反向同步给原插件，回滚前先导出服务端备份。此回滚未执行。
 
 ### 1.7.1 原版UI对齐（2026-11-10）
