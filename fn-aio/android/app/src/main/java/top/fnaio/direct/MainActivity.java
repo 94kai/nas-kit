@@ -183,7 +183,7 @@ public class MainActivity extends Activity {
             initializeRoute();
             updateBallDots();
             openTarget();
-        } catch (IllegalArgumentException e) { configure(); }
+        } catch (IllegalArgumentException e) { showEntryList(); }
     }
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
@@ -209,13 +209,9 @@ public class MainActivity extends Activity {
         TextView label = new TextView(this); label.setText(title); label.setTextSize(14); label.setTextColor(Color.rgb(45, 57, 79)); row.addView(label);
         row.setContentDescription(title); row.setFocusable(true); row.setOnClickListener(v -> action.run()); return row;
     }
-    /** 悬浮球菜单：Agent 入口只提供「切换导航」，工具箱入口提供访问方式切换。 */
+    /** 悬浮球菜单：Agent 与工具箱入口各自维护一套链接，第一项都在这里切换。 */
     private void populateMenu() {
-        if (webEntry()) {
-            dropdown.addView(menuAction("⇄", "切换导航", () -> { setMenuExpanded(false); configureWeb(); }));
-        } else {
-            dropdown.addView(menuAction("⇄", "切换访问方式", () -> { setMenuExpanded(false); chooseAccessMode(); }));
-        }
+        dropdown.addView(menuAction("⇄", toolboxEntry() ? "切换链接" : "切换导航", () -> { setMenuExpanded(false); showEntryList(); }));
         dropdown.addView(menuAction("↻", "刷新当前页面", () -> { setMenuExpanded(false); refreshCurrentPage(); }));
         dropdown.addView(menuAction("↓", "下载管理", () -> { setMenuExpanded(false); downloads.showManager(); }));
     }
@@ -300,55 +296,33 @@ public class MainActivity extends Activity {
         ball.setContentDescription(expanded ? "收起悬浮菜单，可拖动调整位置" : "打开悬浮菜单，可拖动调整位置");
         positionBall(ball.getX(), ball.getY());
     }
-    private void chooseAccessMode() {
-        if (downloads.busy()) { notice("正在下载或选择保存位置，请完成后再切换访问方式"); return; }
-        if (policy == null) { configure(); return; }
-        new AlertDialog.Builder(this).setTitle("切换访问方式")
-            .setSingleChoiceItems(new String[]{"FN ID（处理飞牛登录）", "HTTPS 直连（不处理飞牛登录）"}, route != null && route.direct ? 1 : 0, (dialog, which) -> {
-                boolean direct = which == 1;
-                if (route != null && route.direct == direct) { dialog.dismiss(); return; }
-                try {
-                    AccessRoute next = new AccessRoute(policy, BuildConfig.DIRECT_URL, direct);
-                    generation++; handler.removeCallbacks(probeTask); web.stopLoading();
-                    route = next;
-                    preferences.edit().putBoolean("directMode", direct).apply();
-                    web.clearHistory(); clearHistoryOnFinish = true;
-                    dialog.dismiss(); openTarget();
-                    notice(direct ? "已切换为 HTTPS 直连" : "已切换为 FN ID 访问");
-                } catch (IllegalArgumentException e) { notice(e.getMessage()); }
-            }).setNegativeButton("取消", null).show();
-    }
     private void refreshCurrentPage() {
-        if (route == null) { configure(); return; }
+        if (route == null) { showEntryList(); return; }
         if (recovering) { recoveryDeadline = SystemClock.elapsedRealtime() + RECOVERY_LIMIT_MS; scheduleProbe(1000); }
         if (web.getUrl() != null && route.allows(web.getUrl())) web.reload(); else openTarget();
     }
 
-    /** 工具箱桌面入口固定进入工具箱首页；默认入口固定不自动进入工具箱。 */
+    /** 工具箱桌面入口：与 Agent 同机制的第二套链接，只按直连加载，不处理飞牛登录。 */
     protected boolean toolboxEntry() { return false; }
 
     /** 「Agent」桌面入口：保存多个网址并切换；飞牛 AIO 服务地址沿用 FN ID 登录处理，其余按直连加载。 */
     protected boolean webEntry() { return false; }
 
-    /** 按入口构造访问路由；Agent 入口使用当前选中的网址。 */
+    /** 按入口构造访问路由：使用当前选中链接；没有链接时抛出异常，由调用方引导新增。 */
     private void initializeRoute() {
-        if (webEntry()) {
-            String url = activeWebUrl();
-            if (url == null || url.isEmpty()) throw new IllegalArgumentException("尚未配置网址");
-            route = routeFor(url);
-            policy = route.nas;
-            return;
-        }
-        policy = new AccessPolicy(preferences.getString("origin", BuildConfig.NAS_ORIGIN), preferences.getString("service", "dsh"));
-        route = new AccessRoute(policy, BuildConfig.DIRECT_URL, preferences.getBoolean("directMode", false));
+        String url = activeEntryUrl();
+        if (url == null || url.isEmpty()) throw new IllegalArgumentException("尚未配置网址");
+        route = routeFor(url);
+        policy = route.nas;
     }
 
     /**
-     * 保存的飞牛 AIO 服务根地址（https://域名/app/aio/s/服务标识/）自动沿用 FN ID 登录处理；
-     * 其它 HTTP(S) 地址按直连加载，便于直接使用带 token 的地址完成一次性登录。
+     * 工具箱入口的链接一律按直连加载，不再处理飞牛登录；Agent 保存的飞牛 AIO 服务根地址
+     * （https://域名/app/aio/s/服务标识/）仍沿用 FN ID 登录处理，其它 HTTP(S) 地址按直连加载，
+     * 便于直接使用带 token 的地址完成一次性登录。
      */
     private AccessRoute routeFor(String url) {
-        AccessPolicy nas = nasPolicyFor(url);
+        AccessPolicy nas = toolboxEntry() ? null : nasPolicyFor(url);
         if (nas != null) return new AccessRoute(nas, url, false);
         return new AccessRoute(new AccessPolicy("https://localhost", "dsh"), url, true);
     }
@@ -365,17 +339,18 @@ public class MainActivity extends Activity {
         } catch (Exception e) { return null; }
     }
 
-    /** 导航网址列表与当前选中项保存在本入口私有偏好，与 DSH/工具箱入口隔离。 */
-    private SharedPreferences webPrefs() { return getSharedPreferences("web_entry", MODE_PRIVATE); }
+    /** 每个入口一套链接列表：Agent 用 web_entry，工具箱用自己的偏好，互不覆盖。 */
+    private SharedPreferences entryPrefs() { return getSharedPreferences(toolboxEntry() ? "toolbox_entry" : "web_entry", MODE_PRIVATE); }
 
-    /** 入口地址追加固定参数，避免行为再被上次状态决定；普通网址保持原样。 */
+    /**
+     * 工具箱入口固定进入工具箱页面：网址没带 toolbox 参数时追加 ?toolbox=1；
+     * Agent 的 DSH 地址追加 ?toolbox=0，其它网址原样加载。
+     */
     private String entryUrl() {
         String url = route.entry();
-        if (webEntry()) {
-            boolean dsh = route.requiresNasLogin() ? "dsh".equals(route.nas.service) : isDshDirectUrl(url);
-            return dsh ? toolboxParam(url, "0") : url;
-        }
-        return toolboxParam(url, toolboxEntry() ? "1" : "0");
+        if (toolboxEntry()) return toolboxParam(url, "1");
+        boolean dsh = route.requiresNasLogin() ? "dsh".equals(route.nas.service) : isDshDirectUrl(url);
+        return dsh ? toolboxParam(url, "0") : url;
     }
 
     private String toolboxParam(String url, String value) {
@@ -489,29 +464,10 @@ public class MainActivity extends Activity {
             });
         });
     }
-    private void configure() {
-        if (webEntry()) { configureWeb(); return; }
-        LinearLayout form = new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL); form.setPadding(dp(16), dp(4), dp(16), dp(4));
-        EditText origin = new EditText(this); origin.setSingleLine(true); origin.setHint("https://你的FNID.fnos.net");
-        origin.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        origin.setText(policy == null ? BuildConfig.NAS_ORIGIN : policy.origin); form.addView(origin);
-        EditText service = new EditText(this); service.setSingleLine(true); service.setHint("服务标识，例如 dsh"); service.setText(policy == null ? "dsh" : policy.service); form.addView(service);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("访问设置（不填写密码或 Token）").setView(form).setNegativeButton("取消", null).setPositiveButton("保存并进入", null).create();
-        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            try {
-                AccessPolicy next = new AccessPolicy(origin.getText().toString(), service.getText().toString().trim());
-                AccessRoute nextRoute = new AccessRoute(next, BuildConfig.DIRECT_URL, false);
-                web.stopLoading(); policy = next; route = nextRoute;
-                preferences.edit().putString("origin", next.origin).putString("service", next.service).putBoolean("directMode", false).apply();
-                web.clearHistory(); clearHistoryOnFinish = true; dialog.dismiss(); openTarget();
-            } catch (IllegalArgumentException e) { origin.setError(e.getMessage()); }
-        })); dialog.show();
-    }
-
-    /** Agent 入口：列出已保存网址，点按切换，左侧手柄拖动排序，铅笔或长按修改。 */
-    private void configureWeb() {
-        JSONArray items = webItems();
-        int active = webPrefs().getInt("active", 0);
+    /** Agent / 工具箱入口：列出本入口保存的链接，点按切换，左侧手柄拖动排序，铅笔或长按修改。 */
+    private void showEntryList() {
+        JSONArray items = entryItems();
+        int active = entryPrefs().getInt("active", 0);
         updateBallDots();
         LinearLayout body = new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL);
         if (items.length() == 0) {
@@ -570,7 +526,7 @@ public class MainActivity extends Activity {
                         view.setAlpha(1f);
                         dragGuardUntil = Math.max(dragGuardUntil, SystemClock.elapsedRealtime() + 500);
                         Object state = event.getLocalState();
-                        if (state instanceof Integer) reorderWebItems((Integer) state, index, ref[0]);
+                        if (state instanceof Integer) reorderEntryItems((Integer) state, index, ref[0]);
                         return true;
                     case DragEvent.ACTION_DRAG_ENDED:
                         view.setAlpha(1f);
@@ -581,34 +537,34 @@ public class MainActivity extends Activity {
             });
             row.setOnClickListener(v -> {
                 if (SystemClock.elapsedRealtime() < dragGuardUntil) return;
-                webPrefs().edit().putInt("active", index).apply();
+                entryPrefs().edit().putInt("active", index).apply();
                 if (ref[0] != null) ref[0].dismiss();
-                openWebAt(index);
+                openEntryAt(index);
             });
             row.setOnLongClickListener(v -> {
                 if (SystemClock.elapsedRealtime() < dragGuardUntil) return true;
                 if (ref[0] != null) ref[0].dismiss();
-                showWebEditor(items, index);
+                showEntryEditor(items, index);
                 return true;
             });
             edit.setOnClickListener(v -> {
                 if (SystemClock.elapsedRealtime() < dragGuardUntil) return;
                 if (ref[0] != null) ref[0].dismiss();
-                showWebEditor(items, index);
+                showEntryEditor(items, index);
             });
             body.addView(row);
         }
         body.setOnDragListener((view, event) -> true);
         android.widget.ScrollView scroll = new android.widget.ScrollView(this); scroll.addView(body);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("切换导航").setView(scroll)
-            .setNegativeButton("取消", null).setNeutralButton("新增", (d, w) -> showWebEditor(items, -1)).create();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(toolboxEntry() ? "工具箱链接" : "切换导航").setView(scroll)
+            .setNegativeButton("取消", null).setNeutralButton("新增", (d, w) -> showEntryEditor(items, -1)).create();
         ref[0] = dialog; dialog.show();
     }
 
     /** 拖动排序只改列表顺序和当前下标，不刷新正在显示的网页。 */
-    private void reorderWebItems(int from, int to, AlertDialog dialog) {
+    private void reorderEntryItems(int from, int to, AlertDialog dialog) {
         if (from == to) return;
-        JSONArray items = webItems();
+        JSONArray items = entryItems();
         if (from < 0 || from >= items.length() || to < 0 || to >= items.length()) return;
         JSONObject moved = items.optJSONObject(from);
         if (moved == null) return;
@@ -621,32 +577,34 @@ public class MainActivity extends Activity {
             if (i == to && from < to) reordered.put(moved);
         }
         if (reordered.length() != items.length()) { notice("排序失败，已保留原列表"); return; }
-        int active = webPrefs().getInt("active", 0), nextActive = active;
+        int active = entryPrefs().getInt("active", 0), nextActive = active;
         if (active == from) nextActive = to;
         else if (from < active && to >= active) nextActive = active - 1;
         else if (from > active && to <= active) nextActive = active + 1;
-        persistWebItems(reordered, nextActive);
+        persistEntryItems(reordered, nextActive);
         updateBallDots();
-        if (dialog != null) handler.post(() -> { dialog.dismiss(); configureWeb(); });
+        if (dialog != null) handler.post(() -> { dialog.dismiss(); showEntryList(); });
     }
 
-    /** 悬浮球内的点数 = Agent 当前导航索引（1 起）；工具箱固定 1 个。 */
+    /** 悬浮球内的点数 = 本入口当前链接的索引（1 起）。 */
     private void updateBallDots() {
         if (ball == null) return;
-        if (!webEntry()) { ball.setDotCount(1); return; }
-        JSONArray items = webItems();
-        int active = webPrefs().getInt("active", 0);
+        JSONArray items = entryItems();
+        int active = entryPrefs().getInt("active", 0);
         ball.setDotCount(active >= 0 && active < items.length() ? active + 1 : 1);
     }
 
     /** 新增（index < 0）或修改已保存网址；删除也在修改页里完成。 */
-    private void showWebEditor(JSONArray items, int index) {
+    private void showEntryEditor(JSONArray items, int index) {
+        boolean toolbox = toolboxEntry();
         boolean editing = index >= 0 && index < items.length();
         JSONObject existing = editing ? items.optJSONObject(index) : null;
-        int active = webPrefs().getInt("active", 0);
+        int active = entryPrefs().getInt("active", 0);
         LinearLayout form = new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL); form.setPadding(dp(16), dp(4), dp(16), dp(4));
-        EditText name = new EditText(this); name.setSingleLine(true); name.setHint("名称（可选），如：DSH 会话"); form.addView(name);
-        EditText url = new EditText(this); url.setSingleLine(true); url.setHint("https://example.com/dsh?token=…");
+        EditText name = new EditText(this); name.setSingleLine(true);
+        name.setHint(toolbox ? "名称（可选），如：工具箱首页" : "名称（可选），如：DSH 会话"); form.addView(name);
+        EditText url = new EditText(this); url.setSingleLine(true);
+        url.setHint(toolbox ? "https://…/（可带 ?toolbox=1 与 token）" : "https://example.com/dsh?token=…");
         url.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI); form.addView(url);
         if (existing != null) { name.setText(existing.optString("name", "")); url.setText(existing.optString("url", "")); }
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -660,7 +618,7 @@ public class MainActivity extends Activity {
                 try { routeFor(urlText); }
                 catch (IllegalArgumentException e) { url.setError(e.getMessage()); return; }
                 String previousUrl = existing == null ? "" : existing.optString("url", "");
-                JSONArray current = webItems();
+                JSONArray current = entryItems();
                 JSONObject obj;
                 if (editing) {
                     if (index < 0 || index >= current.length()) { dialog.dismiss(); return; }
@@ -671,16 +629,16 @@ public class MainActivity extends Activity {
                 }
                 try { obj.put("name", name.getText().toString().trim()).put("url", urlText); } catch (Exception ignored) {}
                 int target = editing ? index : current.length() - 1;
-                persistWebItems(current, editing ? active : target);
+                persistEntryItems(current, editing ? active : target);
                 dialog.dismiss();
-                if (!editing || !urlText.equals(previousUrl)) openWebAt(target);
+                if (!editing || !urlText.equals(previousUrl)) openEntryAt(target);
             });
             if (editing) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
                 String label = existing.optString("name", "");
                 if (label.isEmpty()) label = existing.optString("url", "");
                 new AlertDialog.Builder(this).setTitle("删除网址").setMessage("删除「" + label + "」？")
                     .setNegativeButton("取消", null).setPositiveButton("删除", (dd, w) -> {
-                        JSONArray current = webItems();
+                        JSONArray current = entryItems();
                         if (index < 0 || index >= current.length()) { dialog.dismiss(); return; }
                         current.remove(index);
                         int next;
@@ -688,10 +646,10 @@ public class MainActivity extends Activity {
                         else if (index < active) next = active - 1;
                         else if (index == active) next = Math.min(index, current.length() - 1);
                         else next = active;
-                        persistWebItems(current, next);
+                        persistEntryItems(current, next);
                         updateBallDots();
                         dialog.dismiss();
-                        if (index == active && next >= 0) openWebAt(next);
+                        if (index == active && next >= 0) openEntryAt(next);
                     }).show();
             });
         });
@@ -699,8 +657,8 @@ public class MainActivity extends Activity {
     }
 
     /** 切到列表中的第 index 个网址并刷新页面。 */
-    private void openWebAt(int index) {
-        JSONArray items = webItems();
+    private void openEntryAt(int index) {
+        JSONArray items = entryItems();
         if (index < 0 || index >= items.length()) return;
         String url = items.optJSONObject(index).optString("url", "");
         if (url.isEmpty()) return;
@@ -711,30 +669,29 @@ public class MainActivity extends Activity {
         } catch (IllegalArgumentException e) { notice(e.getMessage()); }
     }
 
-    /** 读取保存的网址列表；首次升级时把原 DSH 入口的直连/飞牛地址补进列表。 */
-    private JSONArray webItems() {
-        SharedPreferences prefs = webPrefs();
+    /** 读取当前入口保存的链接；只有 Agent 首次升级时把原 DSH 入口的直连/飞牛地址补进列表。 */
+    private JSONArray entryItems() {
+        SharedPreferences prefs = entryPrefs();
         String stored = prefs.getString("items", null);
         JSONArray items = new JSONArray();
         if (stored != null) {
             try { items = new JSONArray(stored); } catch (Exception ignored) {}
-        } else {
+        } else if (webEntry()) {
             String legacy = prefs.getString("url", "");
             if (!legacy.isEmpty()) try { items.put(new JSONObject().put("name", "").put("url", legacy)); } catch (Exception ignored) {}
             prefs.edit().remove("url").apply();
         }
-        if (!prefs.getBoolean("agentMerged", false)) {
-            boolean wasEmpty = items.length() == 0;
-            int active = prefs.getInt("active", 0);
-            int directIndex = addDshItem(items, "DSH 直连", BuildConfig.DIRECT_URL);
-            AccessPolicy nas = dshNasPolicy();
-            int nasIndex = nas == null ? -1 : addDshItem(items, "DSH 飞牛", nas.target());
-            if (wasEmpty && items.length() > 0) {
-                active = prefs.getBoolean("directMode", false) ? directIndex : nasIndex;
-                if (active < 0) active = 0;
-            }
-            prefs.edit().putBoolean("agentMerged", true).putString("items", items.toString()).putInt("active", active).apply();
+        if (!webEntry() || prefs.getBoolean("agentMerged", false)) return items;
+        boolean wasEmpty = items.length() == 0;
+        int active = prefs.getInt("active", 0);
+        int directIndex = addDshItem(items, "DSH 直连", BuildConfig.DIRECT_URL);
+        AccessPolicy nas = dshNasPolicy();
+        int nasIndex = nas == null ? -1 : addDshItem(items, "DSH 飞牛", nas.target());
+        if (wasEmpty && items.length() > 0) {
+            active = prefs.getBoolean("directMode", false) ? directIndex : nasIndex;
+            if (active < 0) active = 0;
         }
+        prefs.edit().putBoolean("agentMerged", true).putString("items", items.toString()).putInt("active", active).apply();
         return items;
     }
 
@@ -759,15 +716,15 @@ public class MainActivity extends Activity {
     }
 
     /** 当前选中的网址，无则返回 null。 */
-    private String activeWebUrl() {
-        JSONArray items = webItems();
-        int active = webPrefs().getInt("active", 0);
+    private String activeEntryUrl() {
+        JSONArray items = entryItems();
+        int active = entryPrefs().getInt("active", 0);
         if (active < 0 || active >= items.length()) return null;
         return items.optJSONObject(active).optString("url", "");
     }
 
-    private void persistWebItems(JSONArray items, int active) {
-        webPrefs().edit().putString("items", items.toString()).putInt("active", active).apply();
+    private void persistEntryItems(JSONArray items, int active) {
+        entryPrefs().edit().putString("items", items.toString()).putInt("active", active).apply();
     }
 
     /** Internal links stay in WebView; external user links open the system browser. */

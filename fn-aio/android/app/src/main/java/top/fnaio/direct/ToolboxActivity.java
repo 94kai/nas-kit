@@ -1,8 +1,8 @@
 package top.fnaio.direct;
 
 /**
- * 工具箱桌面入口：复用 dsh 的 WebView 宿主、访问设置与登录 Cookie，
- * 只在入口地址追加 ?toolbox=1，固定进入工具箱首页，不改动工具箱或 DSH。
+ * 「工具箱」桌面入口：与 Agent 共用 WebView 宿主、悬浮球、下载管理和登录 Cookie，
+ * 但使用另一套保存的链接，悬浮球里切换，只按直连加载，不处理飞牛 FN ID 登录。
  */
 public final class ToolboxActivity extends MainActivity {
     @Override protected boolean toolboxEntry() { return true; }

@@ -32,7 +32,8 @@ test('安卓悬浮球、双入口及现代返回行为保持隔离',async()=>{
   assert.match(main,/web\.reload\(\)/);
   assert.match(main,/if \(route == null \|\| !route\.requiresNasLogin\(\)\) return;/);
   assert.match(main,/ticket != generation/);
-  assert.match(main,/putBoolean\("directMode", direct\)/);
+  assert.match(main,/getSharedPreferences\(toolboxEntry\(\) \? "toolbox_entry" : "web_entry", MODE_PRIVATE\)/);
+  assert.match(main,/toolboxEntry\(\) \? null : nasPolicyFor\(url\)/);
   assert.match(main,/registerOnBackInvokedCallback/);
   assert.match(manifest,/android:enableOnBackInvokedCallback="true"/);
   assert.match(main,/AccessRoute\.backAction\(menuExpanded, web\.canGoBack\(\)\)/);

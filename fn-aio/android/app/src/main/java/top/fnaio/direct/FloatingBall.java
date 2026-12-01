@@ -22,7 +22,7 @@ public final class FloatingBall extends View {
         setAlpha(0.86f);
     }
     private float dp(float value) { return value * getResources().getDisplayMetrics().density; }
-    /** 球内点的数量：Agent 的当前导航索引（1 起），工具箱固定 1。 */
+    /** 球内点的数量：本入口当前链接的索引（1 起）。 */
     public void setDotCount(int value) { dotCount = Math.max(1, Math.min(value, 99)); invalidate(); }
     @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight); updateGradient();
