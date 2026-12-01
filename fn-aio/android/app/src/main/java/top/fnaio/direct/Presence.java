@@ -36,11 +36,10 @@ final class Presence {
             if (scheme == null || authority == null) return null;
             if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return null;
             if (uri.getRawUserInfo() != null) return null;
+            // 入口地址就是服务根（可能挂在 /dsh 这类子路径下），所以整段路径都算根，
+            // 不能把最后一段当文件名剥掉，否则 /dsh/api/... 会变成 /api/...。
             String path = uri.getRawPath() == null ? "" : uri.getRawPath();
-            if (!path.endsWith("/")) {
-                int slash = path.lastIndexOf('/');
-                path = slash < 0 ? "/" : path.substring(0, slash + 1);
-            }
+            if (path.isEmpty() || !path.endsWith("/")) path = path + "/";
             return scheme.toLowerCase(Locale.ROOT) + "://" + authority + path;
         } catch (Exception e) {
             return null;

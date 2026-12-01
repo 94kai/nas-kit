@@ -1,4 +1,10 @@
-# Android「Agent」0.11.11
+# Android「Agent」0.11.12
+
+## 前后台上报的路径推导修正（0.11.12）
+
+- 现象：NAS 那台要经 Lucky 挂在 `https://xuekai.top:1025/dsh` 下，App 在这条入口里上报时 App 侧把 `/dsh` 当成文件名剥掉，请求打到 `https://xuekai.top:1025/api/done-notify/presence`，Lucky 返回 404，DSH 收不到任何前台/后台记录。
+- 修正：入口地址整体按"服务根"处理，缺结尾斜杠就补一个；`https://host/dsh` → `https://host/dsh/` + `api/done-notify/presence`。根路径入口（`https://host:3080/?toolbox=0`）行为不变。
+- 版本 **0.11.12（versionCode 44）**。
 
 ## 前后台上报（0.11.11）
 
