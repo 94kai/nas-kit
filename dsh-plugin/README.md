@@ -37,6 +37,8 @@
 - [plugins/files](plugins/files/README.md)：`@local/files`，左侧栏「文件」；浏览主目录、切换隐藏文件、收藏目录、打开文档和媒体，以及移动、重命名和删除。
 - [plugins/file-preview](plugins/file-preview/README.md)：`@local/file-preview`，给 DSH 原生右侧栏的文件预览加文件类型渲染器；音频与视频文件可直接播放（视频按 Range 分块流式读取），后续扩展其他文件类型。
 
+- [plugins/done-notify](plugins/done-notify/README.md)：`@local/done-notify`，手机 App 离开前台后推送完成提醒，使用一条企业微信 Markdown 消息展示本轮最后一条助手回复。
+
 这些包不进工具箱的 `package.json` 导出、`files` 清单和 `scripts/build.mjs` 构建；装了工具箱不等于装了它们，反之亦然。
 
 ## 开发

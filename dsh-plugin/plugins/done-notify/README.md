@@ -35,7 +35,9 @@ POST /api/done-notify/presence      # 登录态路由，X-Done-Notify: 1
 {"state":"foreground"|"background"} # → 204
 ```
 
-投递走 `https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…`，`msgtype: text`，校验返回 `errcode === 0`；失败重试一次，结果写进 `deliver.log`。
+投递走 `https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…`，`msgtype: markdown`，校验返回 `errcode === 0`；失败重试一次，结果写进 `deliver.log`。
+
+每轮只发一条消息：设备、标题、耗时及本轮最后一条助手回复的正文，保留原始换行，不发送思考或工具过程。整条 Markdown 消息按 UTF-8 限制为 4096 字节（含标题和超长提示）；能放下就发全文，超过时截断并标记，不拆成多条。
 
 ## 限制
 

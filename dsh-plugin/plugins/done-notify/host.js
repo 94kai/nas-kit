@@ -16,7 +16,7 @@ const BACKGROUND_SHIFT_MS = 5_000
 const SETTLE_MS = 4_000
 /** 投递失败时重试一次。 */
 const RETRY_MS = 2_000
-const ANSWER_CHARS = 80
+const MARKDOWN_MAX_BYTES = 4_096
 const WEBHOOK_TIMEOUT_MS = 10_000
 
 const base = new URL('../../.local/done-notify/', import.meta.url)
@@ -84,13 +84,20 @@ function tookText(durationMs) {
   return `${Math.max(1, Math.round(durationMs / 1000))} 秒`
 }
 
-function buildText(device, title, durationMs, answer) {
-  const lines = [`【${device}】${title}`, `用时 ${tookText(durationMs)}`]
-  if (answer !== '') {
-    const flat = answer.replace(/\s+/g, ' ').trim()
-    lines.push(`最后回答：${flat.length > ANSWER_CHARS ? `${flat.slice(0, ANSWER_CHARS)}…` : flat}`)
+function buildMarkdown(device, title, durationMs, answer) {
+  const header = `**【${device}】${title}** · 用时 ${tookText(durationMs)}`
+  const content = answer === '' ? header : `${header}\n\n${answer}`
+  if (Buffer.byteLength(content, 'utf8') <= MARKDOWN_MAX_BYTES) return content
+
+  const suffix = '\n\n…（内容超长，已截断）'
+  let remaining = MARKDOWN_MAX_BYTES - Buffer.byteLength(suffix, 'utf8')
+  let end = 0
+  for (const char of content) {
+    remaining -= Buffer.byteLength(char, 'utf8')
+    if (remaining < 0) break
+    end += char.length
   }
-  return lines.join('\n')
+  return content.slice(0, end).trimEnd() + suffix
 }
 
 export function apply(ctx, config = {}) {
@@ -179,12 +186,12 @@ export function apply(ctx, config = {}) {
   }), 'done-notify: presence route')
 
   // ---- 投递：企业微信群机器人 ----
-  const deliver = async text => {
+  const deliver = async content => {
     if (webhook === null) throw new Error('未配置企业微信 webhook（.local/done-notify/config.json）')
     const response = await fetch(webhook, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ msgtype: 'text', text: { content: text } }),
+      body: JSON.stringify({ msgtype: 'markdown', markdown: { content } }),
       signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
     })
     if (!response.ok) throw new Error(`企业微信 webhook HTTP ${response.status}`)
@@ -201,7 +208,7 @@ export function apply(ctx, config = {}) {
     if (event?.type === 'assistant/message') {
       const text = answerText(event.data?.message)
       if (text !== '') {
-        answers.set(id, text)
+        answers.set(id, { text, at: Number.isSafeInteger(event.time) ? event.time : Date.now() })
         if (answers.size > 200) {
           const oldest = answers.keys().next().value
           if (oldest !== undefined) answers.delete(oldest)
@@ -230,7 +237,8 @@ export function apply(ctx, config = {}) {
     if ((lastIdleAt.get(id) ?? 0) > now - 3_000) return
     const previous = lastIdleAt.get(id) ?? 0
     lastIdleAt.set(id, now)
-    later(() => { void finish(id, now, previous, via) }, SETTLE_MS)
+    const answer = answers.get(id)
+    later(() => { void finish(id, now, previous, via, answer) }, SETTLE_MS)
   }
   ctx.on('api-session/status', (sessionId, running) => {
     if (running) return
@@ -243,7 +251,7 @@ export function apply(ctx, config = {}) {
     if (id !== '') handleIdle(id, 'agent/status')
   }, { global: true })
 
-  const finish = async (id, endedAt, previousIdleAt, via) => {
+  const finish = async (id, endedAt, previousIdleAt, via, answer) => {
     const mark = marks.get(id)
     marks.delete(id)
     if (mark === undefined) {
@@ -269,11 +277,12 @@ export function apply(ctx, config = {}) {
     } catch {
       // 标题读不到时用兜底文案。
     }
-    const text = buildText(deviceName(settings), title === '' ? '任务已完成' : title, endedAt - mark.at, answers.get(id) ?? '')
+    const content = buildMarkdown(deviceName(settings), title === '' ? '任务已完成' : title, endedAt - mark.at,
+      answer && answer.at >= mark.at ? answer.text : '')
     let failure = null
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        await deliver(text)
+        await deliver(content)
         failure = null
         break
       } catch (error) {
