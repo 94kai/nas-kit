@@ -7,4 +7,5 @@ pm2 start /home/xuekai/.local/share/fnm/node-versions/v26.13.1/installation/bin/
   --time \
   -- --yes @deepseek-ai/dsh@alpha --profile web \
   --no-open \
+  --trusted-host dsh.xuekai.top:8888 \
   --port 2007

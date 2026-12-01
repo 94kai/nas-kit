@@ -6,5 +6,6 @@ pm2 start /home/xuekai/.local/share/fnm/node-versions/v26.13.1/installation/bin/
   --interpreter none \
   --time \
   -- --yes @deepseek-ai/dsh@alpha --profile rescue \
+  --trusted-host dsh-rescue.xuekai.top:8888 \
   --no-open \
   --port 2008
