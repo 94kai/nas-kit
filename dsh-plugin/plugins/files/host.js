@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { extname } from 'node:path'
 import { spawn } from 'node:child_process'
 import { Readable } from 'node:stream'
+import { darwinFiles } from './darwin.js'
 
 export const inject = ['connection']
 
@@ -43,8 +44,10 @@ function partsOf(path, home) {
 }
 const fullPath = parts => '/' + parts.join('/')
 const within = (parts, root) => parts.length >= root.length && root.every((name, i) => parts[i] === name)
-const virtualDir = parts => ['proc', 'sys', 'dev'].includes(parts[0])
+const isMac = process.platform === 'darwin'
+const virtualDir = parts => ['proc', 'sys', 'dev'].includes(isMac ? parts[0]?.toLowerCase() : parts[0])
 const protectedEntry = (parts, home) => virtualDir(parts) || within(home, parts)
+let mac
 const proc = h => `/proc/self/fd/${h.fd}`
 const dirFlags = F.O_DIRECTORY | F.O_NOFOLLOW | F.O_RDONLY
 
@@ -67,6 +70,7 @@ function typeOf(stat) {
   return stat.isDirectory() ? 'dir' : stat.isFile() ? 'file' : stat.isSymbolicLink() ? 'link' : 'other'
 }
 async function list(parts, showHidden, signal, home) {
+  if (isMac) return mac.list(parts, showHidden, signal, home)
   return inDir(parts, async h => {
     const entries = []
     const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
@@ -89,6 +93,8 @@ async function list(parts, showHidden, signal, home) {
 
 async function plainFile(parts) {
   if (!parts.length) fail(400, '请选择普通文件')
+  if (virtualDir(parts)) fail(403, '不开放内核与设备目录')
+  if (isMac) return mac.file(parts)
   return inDir(parts.slice(0, -1), async parent => {
     // Linux O_PATH：先固定 inode 再判型，避免打开设备、FIFO 或符号链接目标。
     const node = await open(`${proc(parent)}/${parts.at(-1)}`, 0x200000 | F.O_NOFOLLOW)
@@ -206,6 +212,13 @@ async function removeEntry(parent, name, boundary) {
 async function mutate(action, parts, data, home) {
   if (protectedEntry(parts, home)) fail(403, '不能修改这个受保护的目录本身')
   const name = parts.at(-1)
+  if (isMac) {
+    const newName = action === 'rename' ? safeName(data.name) : null
+    if (name === newName) fail(409, '名称没有变化')
+    const destination = action === 'move' ? partsOf(data.destination, home) : null
+    if (destination && within(destination, parts)) fail(400, '不能移入自身或其子目录')
+    return mac.mutate(action, parts, newName, destination, home)
+  }
   return inDir(parts.slice(0, -1), async parent => {
     const path = `${proc(parent)}/${name}`
     const stat = await lstat(path)
@@ -242,6 +255,10 @@ async function body(request) {
   return data
 }
 const fsErrors = { ENOENT: [404, '项目不存在或已移动'], ENOTDIR: [403, '不是可访问的目录（不能进入符号链接）'], ELOOP: [403, '不能跟随符号链接'], EPERM: [403, '没有操作权限'], EACCES: [403, '没有操作权限'], EROFS: [403, '文件系统为只读'], ENOTEMPTY: [409, '目录非空，不能删除'], EBUSY: [409, '项目正被占用'], EEXIST: [409, '目标已存在'] }
+Object.assign(fsErrors, {
+  E2BIG: [413, '目录中的项目过多，无法一次列出'], EXDEV: [409, '不支持跨文件系统移动'],
+  EINVAL: [400, '名称或目标目录无效'], ENAMETOOLONG: [400, '文件名太长'], ENOTSUP: [501, '文件系统不支持此安全操作'],
+})
 async function dispatch(action, request) {
   try {
     const home = (await realpath(homedir())).split('/').filter(Boolean)
@@ -257,6 +274,7 @@ async function dispatch(action, request) {
   }
 }
 export function apply(ctx) {
+  if (isMac) mac ??= darwinFiles({ fail, virtualDir, fullPath, dirLimit: DIR_LIMIT })
   for (const action of ['list', 'rename', 'move', 'delete', 'text', 'content']) {
     ctx.effect(() => ctx.connection.fetch.register({
       path: PREFIX + action, methods: action === 'content' ? ['GET', 'HEAD'] : ['POST'],
