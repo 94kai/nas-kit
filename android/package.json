@@ -1,0 +1,11 @@
+{
+  "name": "dsh-android-agent",
+  "version": "0.12.0",
+  "private": true,
+  "type": "module",
+  "description": "DSH 的 Android WebView 客户端：Agent、聊天、工具箱三个桌面入口",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build": "./scripts/build-android.sh"
+  }
+}

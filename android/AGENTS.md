@@ -1,0 +1,13 @@
+# Android Agent
+
+DSH 的 Android 客户端（WebView 宿主 + 原生聊天/下载），与同仓库的 `../dsh-plugin/` 相互独立：不导入、不启动、不修改对方，也不构成安装包或运行时的依赖。App 只按用户保存的 HTTP(S) 网址直连访问，不改动 NAS 上的 DSH、Lucky 或其他服务。
+
+- 界面统一中文；三个桌面入口共用一个安装包、一份应用数据和一套 WebView Cookie。
+- 0.12.0 起不再有飞牛 AIO / FN ID 入口逻辑，也没有构建期私有入口；网址完全由 App 内列表维护。
+- 不保存密码或 token；Cookie 只在 WebView 私有存储。日志和记录不写请求 URL、Cookie、Authorization 或正文。没有 JavaScript 原生桥，不跳过 TLS 校验。
+- 下载/文件能力只使用系统选择器，不申请广泛存储、悬浮窗或麦克风权限。
+- 私人构建产物、签名 key 与 Gradle 缓存放 `.local/`，已排除 Git。
+- 开始任务先读本文件与 `README.md`，按任务查阅 `docs/android.md`。
+- 出包只用仓库内 `./scripts/build-android.sh`（机器无关、不含密钥；只读 `.local/debug.keystore`）。不得裸跑 `./gradlew assembleDebug` 跳过签名；遇到真实构建错误再报告具体阻塞。
+- 不主动运行浏览器、Playwright 或截图；编译通过、装机、真实 UI 验收要分别说明。
+- 修改行为、安全边界或使用方式时同步更新 `README.md` 与 `docs/android.md`。

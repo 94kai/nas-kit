@@ -1,5 +1,5 @@
 # 任务完成提醒：Host 半边记录 App 前后台时间线、判定任务归属并投递 clawbot。
-# 没有客户端脚本；前后台由 fn-aio 的 WebView 宿主在 onResume/onPause/切导航时上报。
+# 没有客户端脚本；前后台由 Android App 的 WebView 宿主在 onResume/onPause/切导航时上报。
 - insert:
     - id: done-notify
       name: '@local/done-notify'

@@ -1,0 +1,122 @@
+# Android Agent 0.12.0
+
+装在手机上的 DSH 客户端：Android 8.0+（`minSdk 26`，`targetSdk 35`），包名 `top.fnaio.direct`，推荐更新 Android System WebView。它不是 DSH 插件，不修改 NAS 上的 DSH、Lucky 或其他服务，只按用户保存的 HTTP(S) 网址直连访问。
+
+## 三个桌面入口
+
+| 入口 | 名称 | 图标 | 进入 |
+| --- | --- | --- | --- |
+| Agent | **Agent** | 深紫蓝 AI 星芒 | 保存的多个网址之一 |
+| 聊天 | **聊天** | 青绿渐变对话气泡 | 原生文字、图片、文件聊天 |
+| 工具箱 | **工具箱** | 陶土色工具箱 | 另一套链接列表，默认追加 `?toolbox=1` |
+
+同一个安装包、同一份应用数据、同一套 WebView Cookie；卸载任一入口会卸载整个应用。三个图标都提供自适应（API 26+）与 Android 13+ 主题单色版本，系统圆形遮罩由自适应图标处理。
+
+## 悬浮球与链接列表
+
+页面没有顶部菜单。悬浮球是 34dp 半透明渐变圆面，触控区域 44dp；空闲不透明度 86%，按住或展开时变清晰。可拖动、位置保存本机，在屏幕边缘、展开、旋转和键盘变化时重新约束位置；它不申请「显示在其他应用上层」权限。
+
+点击悬浮球向下展开：
+
+1. **切换导航**（Agent）或 **切换链接**（工具箱）：打开本入口自己保存的链接列表。
+2. **刷新当前页面**：WebView reload，保留当前网页地址。
+3. **下载管理**：原生下载记录面板。
+
+列表操作：点按切换、左侧手柄拖动排序、右侧铅笔按钮或长按修改、修改页删除、底部「新增」。两套列表分别保存在私有偏好 `web_entry` 与 `toolbox_entry`（`items` JSON 数组、`active` 当前下标），互不覆盖；当前选中项会记住。球内点数表示本入口当前链接索引（1 起，10 个以上直接显示数字）。
+
+- Agent 保存任意 HTTP(S) 网址，按原样加载；需要固定进入 DSH 会话页时可把 `?toolbox=0` 写进该条网址。网址不能含账号密码或 `#` 片段。
+- 要给 DSH 输入 token，可先把带 `?token=…` 的地址保存并加载一次，登录后再改成无 token 地址；WebView 会保留登录 Cookie。token 只随该条记录保存在本机，编辑掉后不再保留，日志不记录 URL。
+- 工具箱入口在网址没有 `toolbox=` 参数时追加 `?toolbox=1`，让 DSH 直接进工具箱页面（参数由随身工具箱 1.8.0+ 识别）；写了 `?toolbox=0` 或自带参数则原样加载。DSH 的 token 登录会重定向并丢掉参数，登录后重新打开一次入口即可。
+
+## 聊天入口
+
+用于体重、心情等随手记录，支持文字、图片和文件，不提供语音输入或回放。
+
+- **快速进入**：首次用 `session/list` 选择会话，之后记住选择，立即显示本地最多 40 条文字、图片、文件和回复；无待收消息时不读取服务端历史。
+- **进入即输入**：打开聊天入口直接聚焦输入框并弹出软键盘；旋转或系统重建不重复弹键盘；进入会话时滚到最底部。
+- **设置与登录**：顶部「设置」分别保存局域网和公网的 HTTPS DSH 服务根地址（可带挂载路径，如 `https://域名/dsh/`），手动切换，不自动探测；「登录服务」在 App 内打开所选地址，凭据由 WebView 管理。地址不能含凭据、查询或片段。
+- **图片**：相册多选、拍照追加，最多 6 张、每张 6 MiB；先进入可移除草稿，点「发送」才提交；气泡里按原图比例完整显示，轻点全屏查看。
+- **文件**：系统文档选择器一次多选，最多 6 个、单个 64 MiB；暂存私有缓存，发送时才流式上传到 `api/session/uploadFileBinary`，收据随 `session/prompt` 提交；失败保留草稿且不自动重发。
+- **回复**：发送前用 `session/state` 校验数字游标，再用 `session/wait` 的 `afterSeq` 取游标之后最新一条 assistant 消息；未确认消息不自动重发，下次进入或点「补收」继续。助手消息按常用 Markdown（标题、列表、代码、引用、链接等）原生渲染，不执行 HTML/JavaScript；用户消息显示原文。
+- **范围**：会话、历史和待收状态按完整服务根地址与会话 ID 隔离；同一会话仅允许一条待收消息，并发客户端可能影响「最新回复」归属。发送前发现 Agent 正忙、队列非空或等待确认时暂不发送。
+
+## 外部网页与返回
+
+- 当前网址同一 Origin（协议 + 主机 + 端口）内的页面在 App 内导航；其他 HTTP(S) 链接交给系统浏览器，自动跨站跳转先询问。
+- 用户触发的 `target=_blank` / `window.open`：同源在当前 WebView 打开，外部交给浏览器；无用户触发的新窗口阻止；新窗口表单 POST 明确提示改用当前页面。
+- `javascript:`、`file:`、`intent:` 等不通过原生链接路由启动；不会把 Cookie 或 Authorization 附加到外部 Intent。
+- 返回键与 Android 13+ 返回手势：先收起菜单 → 网页有历史则后退 → 第一页确认退出。
+
+## 下载与文件
+
+- 普通 HTTPS 文件：接管 DownloadListener，弹出系统「另存为」，从当前 URL 的 WebView Cookie 获取鉴权；仅限当前服务的挂载路径，最多跟随 5 次同服务重定向。
+- 网页 blob/data 导出：只在当前服务页面注入捕获脚本，每次 64 KiB 读取写入私有暂存文件；blob 来源必须是当前 Origin。
+- 单文件上限 256 MiB，内联 data URL 8 MiB；HTTPS 下载总时限五分钟、单次读取超时十五秒。没有后台下载服务或断点续传，下载中暂不允许切换链接。
+- 下载管理保留最近 100 条：时间、大小、实际阶段进度、状态，支持取消、打开、分享、移除记录（只清记录，不删实际文件）与清空已结束。
+- 完成的 `.apk` 显示「安装」，只在用户点击后调起系统安装界面（`REQUEST_INSTALL_PACKAGES`，不静默安装、不自动安装），另提供系统文件浏览器定位。
+
+## 前后台上报
+
+Agent / 工具箱入口在 `onResume`、`onPause` 和切导航时，向当前网址对应的 DSH 各报一次前台/后台（`POST /api/done-notify/presence`，带该地址现有的 WebView Cookie，5 秒超时、失败不重试）。它只服务于「任务完成微信提醒」：DSH 侧据此判断任务是否在 App 前台发起、结束时是否已离开。没装对应插件时服务端返回 404，App 照常工作，两者不构成依赖；上报内容不含会话、页面或消息内容。
+
+## 安全边界
+
+- 关闭文件 URL 和内容 URL 直接访问、混合内容、第三方 Cookie、WebView 调试；没有 JavaScript 原生桥，`onReceivedSslError` 一律拒绝。
+- 信任系统 CA 与用户自己安装的根证书（`network_security_config.xml`），全量主机生效；非用户主动安装的证书不受影响。
+- 禁止 Android 备份，排除 Android 12+ 云备份和设备迁移。
+- Cookie、DOM Storage 保存在 App 私有 WebView 存储，与 Chrome 等系统浏览器不共享；不复制进 SharedPreferences、源码或日志。下载记录只保存文件元数据和用户选择的 document URI，不保存来源 URL、Cookie 或用于续传的凭据。
+- 不申请广泛存储、悬浮窗或麦克风权限；不记录请求 URL、Cookie、Authorization 或正文。
+
+## 构建与安装
+
+### 本机构建：一键出包
+
+```bash
+cd android && ./scripts/build-android.sh
+```
+
+脚本随 Git 同步、不含任何密钥，用相对路径定位 `.local/`，自动查找 JDK 17 与 Android SDK，Linux / macOS 同一份：
+
+- `.local/debug.keystore` —— 与历史包一致的调试签名 key（store 密码 `android`、alias `androiddebugkey`、key 密码 `android`，可直接从 `~/.android/debug.keystore` 复制）。
+- JDK/SDK 优先读 `JAVA_HOME` / `ANDROID_HOME`，未设置时依次尝试常见安装路径，再回退到 PATH 里的 `javac`；`GRADLE_USER_HOME` 仅在 `.local/gradle-home` 已存在时指向它（供不允许写 `~/.gradle` 的沙箱），否则用系统默认。
+- 签名经 `-Pandroid.injected.signing.*` 注入，不写回 `~/.android`；构建与项目缓存位于 `.local/android-build/`、`.local/android-gradle-cache/`。
+
+默认输出 `.local/android-build/app/outputs/apk/debug/app-debug.apk`，脚本另存 `.local/agent-<版本>-<时间>-debug.apk`。0.12.0（versionCode 46）沿用相同 `applicationId` 与调试签名，可覆盖安装；**不要先卸载**，以保留 Cookie。正式发布需要长期签名，不能把密钥提交到 Git。
+
+### 新机器：准备环境
+
+需要 JDK 17、Android SDK Platform 35 和 Build Tools（AGP 8.9.0），Gradle Wrapper 8.11.1 随仓库提供；首次可能下载依赖，不自动安装 SDK 或接受许可证。不依赖 DSH 源码或第三方运行时库。
+
+```bash
+export JAVA_HOME=/你的/jdk-17
+export ANDROID_HOME=/你的/android-sdk
+./gradlew --project-cache-dir .local/android-gradle-cache \
+  -Pandroid.injected.signing.store.file=$PWD/.local/debug.keystore \
+  -Pandroid.injected.signing.store.password=android \
+  -Pandroid.injected.signing.key.alias=androiddebugkey \
+  -Pandroid.injected.signing.key.password=android \
+  :app:assembleDebug :app:lintDebug
+```
+
+源码检查：`cd android && npm test`（Node 静态/VM 测试 + Java 访问策略与下载策略断言；没有 JDK 时 Java 部分跳过）。编译/Lint 通过不等于装机或真机 UI 验收。
+
+## 0.12.0 变更
+
+- 移除飞牛 AIO / FN ID 入口：删除 `AccessPolicy`、`/app/aio/s/` 地址识别、健康检查与登录恢复轮询、所有者权限提示，`AccessRoute` 只描述用户保存的直连网址。
+- 移除构建期 `NAS_ORIGIN` / `DIRECT_URL`：App 不再硬编码默认入口，构建不需要 `.local/android-build.env`；网址完全由 App 内列表维护。Agent 不再自动追加 `?toolbox=0`，需要时写进网址。
+- 版本 0.12.0（versionCode 46），同一签名可覆盖升级；`web_entry` / `toolbox_entry` 中已保存的网址保留，其中旧的 `/app/aio/s/…` 地址需在列表里改成本机或反代后的直连地址。
+
+## 手机验收清单
+
+不主动启动手机、浏览器、模拟器或截图；以下需安装后确认：
+
+1. 覆盖安装后桌面仍是 Agent、聊天、工具箱三个图标，名称与图标正确，原有列表和登录 Cookie 不丢。
+2. 悬浮球可拖动、记住位置、点击向下展开；屏幕各边缘、旋转、键盘弹出后不丢失；点数等于当前链接索引。
+3. Agent 新增、修改、删除、拖动排序多个网址（含路径和查询参数），非法地址（账号密码、`#` 片段、非 http(s)）被拒绝；重进仍停在上次选中的网址。
+4. 工具箱入口首次为空并引导新增；带 `?toolbox=1` 与 `?token=…` 的地址能直接进入工具箱页面；写 `?toolbox=0` 时原样加载；两套列表互不覆盖。
+5. 用带 token 的地址登录一次后改成无 token 地址仍可进入；登录失效时由页面自身处理（0.12.0 起 App 不再弹飞牛登录并自动恢复）。
+6. 同源普通链接/新窗口在 App 内打开；外部链接和外部新窗口交给系统浏览器；自动跨站跳转需确认。
+7. 网页有历史时返回上一页，菜单展开时先收起，第一页弹退出确认；手势返回与传统返回键一致。
+8. 下载真实 PDF/图片/Office 文件出现系统「另存为」，网页 blob/data 导出、中文文件名、取消保存、下载中退出/刷新、外站跳转阻止；下载管理中取消、移除记录不删真实文件，未完成任务显示中断。
+9. APK 首次授权/拒绝/取消、授权页进程重建、返回后继续安装、已授权直接调起安装、安装取消/签名冲突/损坏包、错误 MIME 和大写扩展名、浏览定位及回退。
+10. 聊天入口：地址设置与登录、断网重进显示本地记录、发送后退出再补收不重复、图片竖长截图完整显示、多选文件上传与 64 MiB 边界、旋转/杀进程后草稿表现；前后台切换时 DSH 侧「任务完成提醒」行为符合预期。

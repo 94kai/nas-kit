@@ -1,0 +1,9 @@
+.local/
+.gradle/
+local.properties
+build/
+*.apk
+*.aab
+*.keystore
+*.jks
+.DS_Store

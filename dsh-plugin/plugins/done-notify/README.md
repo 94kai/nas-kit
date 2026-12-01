@@ -2,7 +2,7 @@
 
 `@local/done-notify`：从手机 App 的 WebView 发起的任务，完成时 App 已经不在前台，就推一条**企业微信群机器人**消息。
 
-只有 Host 半边，**没有客户端脚本、没有心跳**：App 的前后台状态由 fn-aio 的 `MainActivity` 在 `onResume` / `onPause` / 切导航时主动上报。两台机器各自直连 webhook，没有中继。
+只有 Host 半边，**没有客户端脚本、没有心跳**：App 的前后台状态由 Android Agent（仓库根目录 `android/`）的 `MainActivity` 在 `onResume` / `onPause` / 切导航时主动上报。两台机器各自直连 webhook，没有中继。
 
 ## 判定链路
 
@@ -51,4 +51,4 @@ POST /api/done-notify/presence      # 登录态路由，X-Done-Notify: 1
 plugin_manager install_bundle  target: link:/绝对路径/dsh-plugin/plugins/done-notify
 ```
 
-装好后重载插件（或重启 DSH）生效。每台机器各自写一份 `.local/done-notify/config.json`；手机端需要 fn-aio 0.11.11 及以上版本才会上报。
+装好后重载插件（或重启 DSH）生效。每台机器各自写一份 `.local/done-notify/config.json`；手机端需要 Android Agent 0.11.11 及以上版本才会上报。

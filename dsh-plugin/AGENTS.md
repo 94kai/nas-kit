@@ -36,7 +36,7 @@
 - [右侧栏 CSV 预览](docs/features/csv-preview.md)：工作区 CSV 表格预览、筛选和排序。
 - [文件（独立插件）](plugins/files/README.md)：左侧栏主目录文件管理器，独立的所有者文件接口，不向 Agent 暴露主目录操作工具。
 - [文件预览（独立插件）](plugins/file-preview/README.md)：原生右侧栏音频与视频播放，视频经 Host 路由按 Range 分块读取；后续扩展其他文件类型。不随工具箱安装。
-- [任务完成提醒（独立插件）](plugins/done-notify/README.md)：App 不在前台时完成的一轮任务，推企业微信群机器人；前后台由 fn-aio 0.11.11 上报，无心跳、无客户端脚本、无中继。
+- [任务完成提醒（独立插件）](plugins/done-notify/README.md)：App 不在前台时完成的一轮任务，推企业微信群机器人；前后台由 Android Agent（`android/`）0.11.11+ 上报，无心跳、无客户端脚本、无中继。
 - [旁边记（独立插件）](plugins/aside-note/README.md)：工作区/会话便笺、服务端持久化、原浏览器数据一次性合并与卸载前核对；2.0.0 起从工具箱抽出。
 - [右侧终端辅助按键](docs/features/terminal-touch-keys.md)：同包功能与本机内置终端扩展桥，DSH升级兼容限制。
 - [实例配色（独立插件）](plugins/accent/README.md)：`@local/dsh-accent`，按实例在 index 注入 CSS 替换六个主题 token，并在输入卡左上角挂一枚设备名小标签；配置写在各自的 profile 补丁里。

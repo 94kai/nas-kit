@@ -1,5 +1,5 @@
 // 任务完成提醒：记录 App 前后台时间线，判断这一轮任务是否在 App 前台时发起、结束时是否已离开前台，
-// 需要时直接推企业微信群机器人 webhook。只做 Host 半边；前后台由 fn-aio 上报。
+// 需要时直接推企业微信群机器人 webhook。只做 Host 半边；前后台由 Android App 上报。
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
