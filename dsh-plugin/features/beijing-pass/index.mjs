@@ -8,8 +8,9 @@ const DEFAULTS = {
   ssoUrl: 'https://ssp.jtgl.beijing.gov.cn/auth/getSsoUserToken',
   stateAuth: '',
   ssoAuth: '',
-  serverChanSendKey: ''
+  wecomWebhook: ''
 };
+const WECOM_WEBHOOK = /^https:\/\/qyapi\.weixin\.qq\.com\/cgi-bin\/webhook\/send\?key=[\w-]+$/;
 const POLL_INTERVAL_MS = 60_000;
 const MAX_POLL_ATTEMPTS = 15;
 const USER_AGENT = 'Mozilla/5.0 (Linux; Android 16; V2436A Build/BP2A.250605.031.A3_V000L1; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/151.0.7922.200 Mobile Safari/537.36 uni-app Html5Plus/1.0 (Immersed/38.153847)';
@@ -40,7 +41,6 @@ export class BeijingPassModule {
       this.meta = { ...this.meta, ...(saved.meta || {}) };
       this.monitor = saved.monitor || null;
     } catch (error) { if (error.code !== 'ENOENT') throw httpError('进京证配置读取失败，未覆盖原数据',503); }
-    if (!this.config.serverChanSendKey) this.config.serverChanSendKey = String(process.env.BEIJING_PASS_SERVERCHAN_SENDKEY || '').trim();
     try {
       const value = JSON.parse(await readFile(this.applyDefaultsFile, 'utf8'));
       this.applyDefaults = value && typeof value === 'object' ? value : null;
@@ -74,9 +74,14 @@ export class BeijingPassModule {
     res.end(body); return true;
   }
 
+  get wecomWebhook() {
+    const webhook = String(this.config.wecomWebhook || process.env.BEIJING_PASS_WECOM_WEBHOOK || '').trim();
+    return WECOM_WEBHOOK.test(webhook) ? webhook : '';
+  }
+
   publicConfig() {
-    const { stateUrl, stateAuth, ssoUrl, ssoAuth, serverChanSendKey } = this.config;
-    return { stateUrl, ssoUrl, configured: {stateAuth:Boolean(stateAuth),ssoAuth:Boolean(ssoAuth),serverChanSendKey:Boolean(serverChanSendKey)}, meta: this.meta, monitor: this.publicMonitor(), automation: this.automation.publicState() };
+    const { stateUrl, stateAuth, ssoUrl, ssoAuth } = this.config;
+    return { stateUrl, ssoUrl, configured: {stateAuth:Boolean(stateAuth),ssoAuth:Boolean(ssoAuth),wecomWebhook:Boolean(this.wecomWebhook)}, meta: this.meta, monitor: this.publicMonitor(), automation: this.automation.publicState() };
   }
 
   publicMonitor() {
@@ -145,32 +150,33 @@ export class BeijingPassModule {
 
   async notifyMonitor(record) {
     if (!this.monitor || this.monitor.notificationStatus !== 'pending') return;
-    const sendKey = this.config.serverChanSendKey;
-    if (!sendKey) { this.monitor.notificationStatus = 'not-configured'; return; }
+    if (!this.wecomWebhook) { this.monitor.notificationStatus = 'not-configured'; return; }
     this.monitor.notificationStatus = 'sending';
     const stopped = this.monitor.status === 'stopped';
     const finalStatus = stopped ? '轮询已停止，尚未取得最终结果' : this.monitor.lastStatus;
     const reason = record?.shsbyyms || record?.shsbyy || this.monitor.lastError || '';
     const title = stopped ? `进京证查询超时：${this.monitor.plate}` : `进京证审核结果：${this.monitor.plate} ${finalStatus}`;
-    const desp = [`- 车辆：${this.monitor.plate}`, `- 状态：${finalStatus}`, `- 生效日期：${this.monitor.applyDate}`, `- 类型：${this.monitor.entryType === '01' ? '六环内' : '六环外'}`, `- 已查询：${this.monitor.attempts}/${MAX_POLL_ATTEMPTS} 次`, reason ? `- 说明：${reason}` : '', `- 检查时间：${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}`].filter(Boolean).join('\n');
-    const result = await this.sendNotification(title, desp);
+    const details = [`- 车辆：${this.monitor.plate}`, `- 状态：${finalStatus}`, `- 生效日期：${this.monitor.applyDate}`, `- 类型：${this.monitor.entryType === '01' ? '六环内' : '六环外'}`, `- 已查询：${this.monitor.attempts}/${MAX_POLL_ATTEMPTS} 次`, reason ? `- 说明：${reason}` : '', `- 检查时间：${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}`].filter(Boolean).join('\n');
+    const result = await this.sendNotification(title, details);
     this.monitor.notificationStatus = result.status;
     if (result.error) this.monitor.lastError = `${this.monitor.lastError ? `${this.monitor.lastError}；` : ''}${result.error}`;
   }
 
-  async sendNotification(title, desp) {
-    const sendKey = this.config.serverChanSendKey;
-    if (!sendKey) { console.error('进京证微信提醒未发送：未配置 Server酱 SendKey'); return { status: 'not-configured', error: '未配置 Server酱 SendKey' }; }
+  async sendNotification(title, details) {
+    const webhook = this.wecomWebhook;
+    if (!webhook) return { status: 'not-configured', error: '未配置有效的企业微信 Webhook' };
     if(this.closed) throw httpError('功能正在卸载',503);
     const controller = new AbortController(); this.controllers.add(controller);
     const timer = setTimeout(() => controller.abort(), 12_000);
     try {
-      const response = await fetch(`https://sctapi.ftqq.com/${encodeURIComponent(sendKey)}.send`, { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, desp }) });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || data.code !== 0) throw new Error(data.message || `HTTP ${response.status}`);
+      const content = Buffer.from(`### ${title}\n\n${details}`).subarray(0, 4096).toString('utf8').replace(/\uFFFD$/, '');
+      const response = await fetch(webhook, { method: 'POST', signal: controller.signal, redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ msgtype: 'markdown', markdown: { content } }) });
+      if (!response.ok) return { status: 'failed', error: `企业微信推送失败：HTTP ${response.status}` };
+      const data = await response.json();
+      if (data?.errcode !== 0) return { status: 'failed', error: `企业微信推送失败：错误码 ${Number.isInteger(data?.errcode) ? data.errcode : '未知'}` };
       return { status: 'sent' };
     } catch (cause) {
-      const message = `微信推送失败：${cause.name === 'AbortError' ? '请求超时' : cause.message}`;
+      const message = `企业微信推送失败：${cause.name === 'AbortError' ? (this.closed ? '请求取消' : '请求超时') : '连接失败或响应无效'}`;
       console.error(message);
       return { status: 'failed', error: message };
     } finally { clearTimeout(timer); this.controllers.delete(controller); }
@@ -381,8 +387,11 @@ export class BeijingPassModule {
     if (url.pathname === `${ROOT}/config` && req.method === 'PUT') {
       const input = await this.body(req), credentials = {};
       for (const key of ['stateAuth', 'ssoAuth']) { credentials[key] = String(input[key] || this.config[key] || '').trim(); if (!credentials[key] || credentials[key].length > 4096) throw httpError(`${key} 不能为空或过长`); }
-      credentials.serverChanSendKey = String(input.serverChanSendKey || this.config.serverChanSendKey || '').trim();
-      if (credentials.serverChanSendKey && (!/^SCT[\w-]+$/.test(credentials.serverChanSendKey) || credentials.serverChanSendKey.length > 256)) throw httpError('Server酱 SendKey 格式不正确');
+      const webhook = String(input.wecomWebhook || '').trim();
+      if (webhook) {
+        if (!WECOM_WEBHOOK.test(webhook)) throw httpError('请输入完整的企业微信群机器人 Webhook 地址');
+        credentials.wecomWebhook = webhook;
+      }
       this.config = { ...this.config, ...credentials }; this.meta.updatedAt = new Date().toISOString(); await this.save();
       return this.send(res, 200, this.publicConfig());
     }

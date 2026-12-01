@@ -85,7 +85,7 @@ export class BeijingPassAutomation {
   }
 
   publicState() {
-    return { enabled: this.state.enabled, vehicleId: this.state.vehicleId, entryType: this.state.entryType, running: this.running, lastRun: this.state.lastRun, error: this.loadError, nextCheckAt: this.stopped || this.loadError || !this.state.enabled || this.state.migrationPaused ? '' : new Date(this.nextTime()).toISOString(), notificationConfigured: Boolean(this.owner.config.serverChanSendKey) };
+    return { enabled: this.state.enabled, vehicleId: this.state.vehicleId, entryType: this.state.entryType, running: this.running, lastRun: this.state.lastRun, error: this.loadError, nextCheckAt: this.stopped || this.loadError || !this.state.enabled || this.state.migrationPaused ? '' : new Date(this.nextTime()).toISOString(), notificationConfigured: Boolean(this.owner.wecomWebhook) };
   }
 
   schedule() {
@@ -108,7 +108,7 @@ export class BeijingPassAutomation {
     if (input.enabled) {
       if (!input.vehicleId.trim()) throw error('请先选择自动申请车辆');
       if (!this.owner.applyDefaults) throw error('请先配置固定目的地');
-      if (!this.owner.config.serverChanSendKey) throw error('请先在接口配置中填写 Server酱 SendKey，以接收微信提醒');
+      if (!this.owner.wecomWebhook) throw error('请先在凭据与接口中配置企业微信 Webhook');
     }
     const previous = this.state;
     this.configuring = true;
@@ -158,13 +158,14 @@ export class BeijingPassAutomation {
           run.message = '该车辆和日期已经尝试自动申请，不重复提交；请查询审核状态';
           await this.notify(run, `进京证申请状态提醒：${run.plate}`);
         } else {
+          if (!this.owner.wecomWebhook) throw error('未配置有效的企业微信 Webhook，未提交自动申请');
           // 先持久化尝试记录，防止超时、重启或重复点击再次提交。
           this.state.attempts = Object.fromEntries(Object.entries(this.state.attempts).filter(([, date]) => date >= today));
           this.state.attempts[key] = applyDate;
           await this.save();
           const applied = await this.owner.apply({ confirmed: true, vehicleId: String(vehicle.vId), entryType: this.state.entryType, applyDate });
           run.status = 'submitted';
-          run.message = `${applied.message}；后台每分钟检查审核结果，最多 15 次，结束后发送微信提醒`;
+          run.message = `${applied.message}；后台每分钟检查审核结果，最多 15 次，结束后发送企业微信提醒`;
           await this.notify(run, `进京证自动申请已提交：${run.plate}`);
         }
       }

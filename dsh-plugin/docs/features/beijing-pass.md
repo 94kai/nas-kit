@@ -6,11 +6,15 @@
 
 `.local/data/beijing-pass/` 保存配置、固定目的地、历史申请尝试和自动任务。旧凭据沿用后端0600私有文件，不回显到浏览器、工具或发布包；此迁移未创建新的 DSH OAuth 登录流程，未转换为 credentials service。凭据输入为password，空值保留原值。只允许北京官方HTTPS接口，禁止重定向。
 
+在「凭据与接口 → 更新凭据」粘贴完整的**企业微信群机器人 Webhook**。地址带密钥，作为 `config.wecomWebhook` 保存在后端；未填写时可由进程环境变量 `BEIJING_PASS_WECOM_WEBHOOK` 提供。`GET /config` 只返回 `configured.wecomWebhook` 布尔值，不回显地址。审核结果与自动办理提醒会发送到该机器人所在的群，请选用合适的私密群。
+
 ## 重要决策与生命周期
 
 迁移保留原config/automation的migration-backup副本；新副本 `enabled=false,migrationPaused=true`，活动监控改为 migration-paused。原服务不修改。用户确认旧服务停止后才在UI开启每日22:00自动办理。未启用时不创建定时器，也不在启动时发送迁移提醒。凭据、自动授权与办理确认只在UI；Agent可读取状态/查询。
 
 后端维护12秒上游超时、保存队列、重复申请保护与历史attempts；Host卸载清理定时器并中止网络请求。真实申请、凭据有效性及通知未测试，避免消耗额度或重复提交。固定目的地保留旧数据，新增目的地的图形编辑不在此版本。
+
+提醒使用企业微信 Markdown 消息，仅向官方机器人端点发送，不跟随重定向；HTTP 成功且 `errcode === 0` 才记为接口接受，不等于实际送达或已读。未配置有效的 Webhook 时不能开启或提交新的自动申请，手动办理不受影响。
 
 ## 共同接入与移动端
 
