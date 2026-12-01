@@ -1,47 +1,29 @@
-// 任务完成微信提醒：记录 App 前后台时间线，判断这一轮任务是否在 App 前台时发起、结束时是否已离开前台。
-// 只做 Host 半边；前后台由 fn-aio 的 MainActivity 在 onResume/onPause/切导航时上报。
+// 任务完成提醒：记录 App 前后台时间线，判断这一轮任务是否在 App 前台时发起、结束时是否已离开前台，
+// 需要时直接推企业微信群机器人 webhook。只做 Host 半边；前后台由 fn-aio 上报。
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { timingSafeEqual } from 'node:crypto'
 import { hostname } from 'node:os'
 
 export const inject = ['connection', 'sessions', 'sessionQuery']
 
 const PRESENCE_PATH = '/api/done-notify/presence'
-const RELAY_PATH = '/api/done-notify/relay'
 /** 只保留一天的前后台记录；超过一天没有新上报就当作「不知道」，按不在前台处理。 */
 const RETENTION_MS = 24 * 60 * 60 * 1000
 /** 判定「发消息时是否前台」时把「切到后台」延后 5 秒生效，容忍消息落库的延迟。 */
 const BACKGROUND_SHIFT_MS = 5_000
-/** 标记必须属于这一轮：早于轮次起点超过这个时间的标记直接丢弃。 */
-const ANSWER_CHARS = 80
 /** 任务结束后等几秒再判定：锁屏上报可能晚到一两秒。 */
 const SETTLE_MS = 4_000
-/** clawbot 明确失败时重试一次。 */
+/** 投递失败时重试一次。 */
 const RETRY_MS = 2_000
-const MAX_RELAY_BODY = 4096
-const MAX_RELAY_TEXT = 1000
+const ANSWER_CHARS = 80
+const WEBHOOK_TIMEOUT_MS = 10_000
 
 const base = new URL('../../.local/done-notify/', import.meta.url)
 const configFile = fileURLToPath(new URL('config.json', base))
-const keyFile = fileURLToPath(new URL('relay.key', base))
 const stateFile = fileURLToPath(new URL('presence.json', base))
 const deliverLog = fileURLToPath(new URL('deliver.log', base))
 const accentDeviceFile = fileURLToPath(new URL('../data/accent/device.json', base))
-
-function describeError(error) {
-  const code = error?.code ?? error?.cause?.code ?? ''
-  const message = error?.message ?? String(error)
-  const cause = error?.cause?.message ?? error?.cause?.code ?? ''
-  const details = error?.details ?? error?.cause?.details
-  const extra = details === undefined ? '' : ` ${JSON.stringify(details).slice(0, 240)}`
-  return [code, message, cause].filter(part => part !== '' && part !== undefined).join(' / ') + extra
-}
-
-function deliveryCode(error) {
-  return error?.code ?? error?.cause?.code ?? ''
-}
 
 function note(line) {
   try {
@@ -50,6 +32,13 @@ function note(line) {
   } catch {
     // 诊断日志写不进去不影响主流程。
   }
+}
+
+function describeError(error) {
+  const code = error?.code ?? error?.cause?.code ?? ''
+  const message = error?.message ?? String(error)
+  const cause = error?.cause?.message ?? ''
+  return [code, message, cause].filter(part => part !== '' && part !== undefined).join(' / ')
 }
 
 function readTextFile(path) {
@@ -71,7 +60,7 @@ function readJsonFile(path) {
   }
 }
 
-/** 实例名：优先 accent 的实例名，其次插件配置，最后退回主机名。 */
+/** 实例名：优先 accent 的实例名，其次配置里的 device，最后退回主机名。 */
 function deviceName(config) {
   const accent = readJsonFile(accentDeviceFile)
   if (accent && typeof accent.name === 'string' && accent.name.trim() !== '') return accent.name.trim()
@@ -104,59 +93,11 @@ function buildText(device, title, durationMs, answer) {
   return lines.join('\n')
 }
 
-function bearerMatches(header, key) {
-  if (typeof header !== 'string') return false
-  const match = /^Bearer\s+(\S+)$/i.exec(header.trim())
-  if (match === null) return false
-  const given = Buffer.from(match[1])
-  const expected = Buffer.from(key)
-  return given.length === expected.length && timingSafeEqual(given, expected)
-}
-
-function jsonResponse(res, status, body) {
-  const payload = JSON.stringify(body)
-  res.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Content-Length': String(Buffer.byteLength(payload)),
-    'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff',
-  })
-  res.end(payload)
-}
-
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = []
-    let size = 0
-    req.on('data', chunk => {
-      size += chunk.length
-      if (size > MAX_RELAY_BODY) {
-        reject(Object.assign(new Error('payload too large'), { status: 413 }))
-        req.destroy()
-        return
-      }
-      chunks.push(chunk)
-    })
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-    req.on('error', reject)
-  })
-}
-
 export function apply(ctx, config = {}) {
   const log = typeof ctx.logger === 'function' ? ctx.logger('done-notify') : console
   const settings = readJsonFile(configFile) ?? {}
-  const relayKey = readTextFile(keyFile)?.trim() || null
-
-  // dsh-im 是可选依赖：没装时不投递，装了再拿到服务。
-  let im = null
-  ctx.inject(['dshIm'], scope => {
-    im = scope.dshIm
-    scope.effect(() => () => { im = null })
-  })
-
-  const remote = settings.remote !== null && typeof settings.remote === 'object'
-    && typeof settings.remote.url === 'string' && typeof settings.remote.token === 'string'
-    ? settings.remote
+  const webhook = typeof settings.webhook === 'string' && /^https?:\/\//i.test(settings.webhook.trim())
+    ? settings.webhook.trim()
     : null
 
   const pending = new Set()
@@ -200,7 +141,7 @@ export function apply(ctx, config = {}) {
     try {
       save()
     } catch (error) {
-      log.warn?.(`保存前后台记录失败：${error instanceof Error ? error.message : String(error)}`)
+      log.warn?.(`保存前后台记录失败：${describeError(error)}`)
     }
   }
   const stateAt = (at, shiftBackground = false) => {
@@ -237,73 +178,18 @@ export function apply(ctx, config = {}) {
     },
   }), 'done-notify: presence route')
 
-  // ---- 投递 ----
-  const deliverLocal = async text => {
-    if (typeof im?.send !== 'function') throw new Error('本机没有 dsh-im 投递服务')
-    if (typeof settings.botId !== 'string' || typeof settings.targetId !== 'string') throw new Error('缺少 botId / targetId')
-    const result = await im.send(settings.botId, settings.targetId, text)
-    if (result?.sent !== true) throw new Error('clawbot 未返回 sent')
-  }
-  const deliverRemote = async text => {
-    const response = await fetch(remote.url, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${remote.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
-      signal: AbortSignal.timeout(12_000),
-    })
-    if (!response.ok) throw new Error(`转发失败 HTTP ${response.status}`)
-  }
+  // ---- 投递：企业微信群机器人 ----
   const deliver = async text => {
-    if (remote !== null) return deliverRemote(text)
-    return deliverLocal(text)
-  }
-
-  // ---- 代发入口：本机存在 relay.key 才注册（只有 Dev 有） ----
-  if (relayKey !== null) {
-    ctx.inject(['webServer'], scope => {
-      const handler = async (req, res) => {
-        if (req.method !== 'POST') {
-          res.writeHead(405, { Allow: 'POST' })
-          res.end()
-          return
-        }
-        if (!bearerMatches(req.headers.authorization, relayKey)) {
-          note('relay 拒绝：密钥不匹配')
-          jsonResponse(res, 401, { error: 'unauthorized' })
-          return
-        }
-        let payload
-        try {
-          payload = JSON.parse(await readBody(req))
-        } catch (error) {
-          jsonResponse(res, error?.status === 413 ? 413 : 400, { error: 'bad_request' })
-          return
-        }
-        const text = typeof payload?.text === 'string' ? payload.text.trim() : ''
-        if (text === '' || text.length > MAX_RELAY_TEXT) {
-          jsonResponse(res, 400, { error: 'bad_text' })
-          return
-        }
-        note('relay 收到')
-        try {
-          await deliverLocal(text)
-          jsonResponse(res, 200, { sent: true })
-        } catch (error) {
-          const detail = describeError(error)
-          log.warn?.(`代发失败：${detail}`)
-          jsonResponse(res, 502, { error: 'send_failed', detail })
-        }
-      }
-      scope.effect(() => scope.webServer.register({
-        kind: 'exact',
-        path: RELAY_PATH,
-        auth: 'anonymous',
-        handler,
-      }), 'done-notify: relay route')
-      log.info?.(`代发入口已开启：${RELAY_PATH}`)
+    if (webhook === null) throw new Error('未配置企业微信 webhook（.local/done-notify/config.json）')
+    const response = await fetch(webhook, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ msgtype: 'text', text: { content: text } }),
+      signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
     })
-  } else {
-    log.info?.('没有 relay.key，本机不开代发入口')
+    if (!response.ok) throw new Error(`企业微信 webhook HTTP ${response.status}`)
+    const body = await response.json().catch(() => null)
+    if (body?.errcode !== 0) throw new Error(`企业微信 webhook 返回 ${body?.errcode ?? '?'} ${body?.errmsg ?? ''}`.trim())
   }
 
   // ---- 消息打标与最后回答 ----
@@ -337,9 +223,7 @@ export function apply(ctx, config = {}) {
     }
   })
 
-  // ---- 一轮任务结束 ----
-  // 只依赖 idle：running 事件在当前版本不一定到达根上下文，改用「消息打标时间」当轮次起点。
-  // 两条 idle 来源都用，3 秒内重复到达只处理一次。
+  // ---- 一轮任务结束：只依赖 idle，用打标时间当轮次起点 ----
   const lastIdleAt = new Map()
   const handleIdle = (id, via) => {
     const now = Date.now()
@@ -378,14 +262,6 @@ export function apply(ctx, config = {}) {
     const session = ctx.sessions.get(id)
     if (session === undefined) return
     if (session.header?.origin === 'subagent') return
-    if (typeof im?.describeConversation === 'function') {
-      try {
-        const bound = await im.describeConversation(id)
-        if (bound !== undefined && bound !== null) return
-      } catch {
-        // 绑定查询失败按未绑定处理，不影响这次提醒。
-      }
-    }
     let title = ''
     try {
       const snapshot = await ctx.sessionQuery.readTitle(id)
@@ -402,17 +278,16 @@ export function apply(ctx, config = {}) {
         break
       } catch (error) {
         failure = error
-        if (deliveryCode(error) !== 'delivery-failed') break
         if (attempt === 0) await new Promise(resolve => setTimeout(resolve, RETRY_MS))
       }
     }
     if (failure === null) {
       note(`finish ${id} 投递成功（${via}）`)
-      log.info?.(`已投递完成提醒 ${id}`)
+      log.info?.(`已推送完成提醒 ${id}`)
     } else {
       const detail = describeError(failure)
       note(`finish ${id} 投递失败（${via}）：${detail}`)
-      log.warn?.(`投递完成提醒失败 ${id}：${detail}`)
+      log.warn?.(`推送完成提醒失败 ${id}：${detail}`)
     }
   }
 }
