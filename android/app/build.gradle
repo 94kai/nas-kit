@@ -1,5 +1,5 @@
 plugins { id 'com.android.application' }
-buildDir = file('../../.local/android-build/app')
+buildDir = file('../.local/android-build/app')
 android {
     namespace 'top.fnaio.direct'
     compileSdk 35
