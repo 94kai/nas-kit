@@ -262,8 +262,8 @@ export function apply(ctx, config = {}) {
       note(`finish ${id} 标记早于上一轮结束，丢弃（${via}）`)
       return
     }
-    // 完成判定不延后「切后台」：已经离开就发，别等。
-    if (stateAt(endedAt) === 'foreground') {
+    // 判定用「现在的状态」，不是任务结束那一刻：这 4 秒就是留给晚到的切后台上报的。
+    if (stateAt(Date.now()) === 'foreground') {
       note(`finish ${id} 完成时仍在前台，跳过（${via}）`)
       return
     }
