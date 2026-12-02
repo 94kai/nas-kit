@@ -86,8 +86,8 @@ function tookText(durationMs) {
   return `${Math.max(1, Math.round(durationMs / 1000))} 秒`
 }
 
-function buildMarkdown(device, title, durationMs, answer) {
-  const header = `**【${device}】${title}** · 用时 ${tookText(durationMs)}`
+function buildMarkdown(device, title, durationMs, answer, mention) {
+  const header = `${mention}**【${device}】${title}** · 用时 ${tookText(durationMs)}`
   const content = answer === '' ? header : `${header}\n\n${answer}`
   if (Buffer.byteLength(content, 'utf8') <= MARKDOWN_MAX_BYTES) return content
 
@@ -185,9 +185,11 @@ export function apply(ctx, config = {}) {
   }), 'done-notify: presence route')
 
   // ---- 投递：飞书群自定义机器人 ----
-  const deliver = async content => {
-    const webhook = readTextFile(FEISHU_WEBHOOK_FILE)?.trim() ?? ''
+  const deliver = async (device, title, durationMs, answer) => {
+    const [webhook, name, openId] = (readTextFile(FEISHU_WEBHOOK_FILE) ?? '').split(/\r?\n/, 3).map(line => line.trim())
     if (!FEISHU_WEBHOOK.test(webhook)) throw new Error('未在 ~/.feishu-webhook 配置有效的飞书 Webhook')
+    const mention = name && /^ou_[\w-]+$/.test(openId ?? '') ? `<at id=${openId}></at> ` : ''
+    const content = buildMarkdown(device, title, durationMs, answer, mention)
     const response = await fetch(webhook, {
       method: 'POST',
       redirect: 'error',
@@ -278,12 +280,12 @@ export function apply(ctx, config = {}) {
     } catch {
       // 标题读不到时用兜底文案。
     }
-    const content = buildMarkdown(deviceName(settings), title === '' ? '任务已完成' : title, endedAt - mark.at,
-      answer && answer.at >= mark.at ? answer.text : '')
+    const device = deviceName(settings)
+    const reply = answer && answer.at >= mark.at ? answer.text : ''
     let failure = null
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        await deliver(content)
+        await deliver(device, title || '任务已完成', endedAt - mark.at, reply)
         failure = null
         break
       } catch (error) {

@@ -22,7 +22,7 @@ App 前台/后台/切导航 ──POST /api/done-notify/presence──▶ 时间
 
 | 路径 | 说明 |
 | --- | --- |
-| `~/.feishu-webhook` | 飞书群自定义机器人完整地址，一行纯文本；每次投递时读取。见[飞书通知指南](../../docs/notifications.md) |
+| `~/.feishu-webhook` | 第一行是飞书群自定义机器人地址；第二、三行可配置姓名和 Open ID，两项都配置后优先艾特。每次投递时读取。见[飞书通知指南](../../docs/notifications.md) |
 | `.local/done-notify/config.json` | `{"device": "可选，覆盖设备名前缀"}`；旧 `webhook` 字段不再读取 |
 | `.local/done-notify/presence.json` | 前后台时间线（`{version:1, entries:[{at,state}]}`），目录 0700、文件 0600，只留 24 小时 |
 | `.local/done-notify/deliver.log` | 诊断日志：`presence` / `mark` / `finish` 的判定与投递结果，不记消息正文 |

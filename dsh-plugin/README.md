@@ -96,7 +96,7 @@ Key、token 等未来私密配置也放在忽略的本地文件中并仅由 Host
 - [AGENTS 开发索引](AGENTS.md)：后续 Agent 的最小入口。
 - [架构](docs/architecture.md) · [新增功能流程](docs/development.md)
 - [安全与隐私](docs/security-privacy.md) · [手机适配规范](docs/mobile.md)
-- [飞书通知指南](docs/notifications.md)：配置统一的 Webhook、给用户发通知及排查投递。
+- [飞书通知指南](docs/notifications.md)：在同一个文件里配置 Webhook 和可选艾特对象、给用户发通知及排查投递。
 - [快捷访问](docs/features/shortcuts.md) · [测速](docs/features/network-speed.md) · [出门清单](docs/features/outing-checklist.md)
 - [功能文档模板](docs/features/_template.md)：新增功能时记录数据、API、重要决策、生命周期和实际验证结果。
 

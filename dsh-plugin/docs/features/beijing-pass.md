@@ -6,7 +6,7 @@
 
 `.local/data/beijing-pass/` 保存配置、固定目的地、历史申请尝试和自动任务。旧凭据沿用后端0600私有文件，不回显到浏览器、工具或发布包；此迁移未创建新的 DSH OAuth 登录流程，未转换为 credentials service。凭据输入为password，空值保留原值。只允许北京官方HTTPS接口，禁止重定向。
 
-飞书通知地址只从 DSH 服务端运行用户的 `~/.feishu-webhook` 读取，具体见[飞书通知指南](../notifications.md)。原通知配置和环境变量不再使用；页面不接收 Webhook，`GET /config` 只返回 `configured.feishuWebhook` 布尔值。审核结果与自动办理提醒包含车牌等信息，请选用私密群。
+飞书通知从 DSH 服务运行用户的 `~/.feishu-webhook` 读取地址、可选姓名和 Open ID，具体见[飞书通知指南](../notifications.md)。姓名和 Open ID 都配置后优先艾特，否则发普通群通知。原通知配置和环境变量不再使用；页面不接收 Webhook，`GET /config` 只返回 `configured.feishuWebhook` 布尔值，不回显通知配置。审核结果与自动办理提醒包含车牌等信息，请选用私密群。
 
 ## 重要决策与生命周期
 

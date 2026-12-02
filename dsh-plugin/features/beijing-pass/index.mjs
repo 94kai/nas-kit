@@ -76,11 +76,16 @@ export class BeijingPassModule {
     res.end(body); return true;
   }
 
-  get feishuWebhook() {
+  readFeishuConfig() {
     try {
-      const webhook = readFileSync(FEISHU_WEBHOOK_FILE, 'utf8').trim();
-      return FEISHU_WEBHOOK.test(webhook) ? webhook : '';
-    } catch { return ''; }
+      const [webhook, name, openId] = readFileSync(FEISHU_WEBHOOK_FILE, 'utf8').split(/\r?\n/, 3).map(line => line.trim());
+      if (FEISHU_WEBHOOK.test(webhook)) return { webhook, name, openId };
+    } catch {}
+    return { webhook: '' };
+  }
+
+  get feishuWebhook() {
+    return this.readFeishuConfig().webhook;
   }
 
   publicConfig() {
@@ -167,13 +172,15 @@ export class BeijingPassModule {
   }
 
   async sendNotification(title, details) {
-    const webhook = this.feishuWebhook;
+    const { webhook, name, openId } = this.readFeishuConfig();
     if (!webhook) return { status: 'not-configured', error: '未在 ~/.feishu-webhook 配置有效的飞书 Webhook' };
     if(this.closed) throw httpError('功能正在卸载',503);
     const controller = new AbortController(); this.controllers.add(controller);
     const timer = setTimeout(() => controller.abort(), 12_000);
     try {
-      const text = Buffer.from(`${title}\n\n${details}`).subarray(0, 4096).toString('utf8').replace(/\uFFFD$/, '');
+      const mention = name && /^ou_[\w-]+$/.test(openId ?? '')
+        ? `<at user_id="${openId}">${name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</at> ` : '';
+      const text = Buffer.from(`${mention}${title}\n\n${details}`).subarray(0, 4096).toString('utf8').replace(/\uFFFD$/, '');
       const response = await fetch(webhook, { method: 'POST', signal: controller.signal, redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ msg_type: 'text', content: { text } }) });
       if (!response.ok) return { status: 'failed', error: `飞书推送失败：HTTP ${response.status}` };
       const data = await response.json();

@@ -1,11 +1,19 @@
 # 给用户发通知：飞书 Webhook
 
-项目通知统一发送到飞书自定义机器人所在的**群聊**。Webhook 不能给用户发私聊；需要提醒某个用户时，可在群内用有效的 Open ID 或 User ID `@`，具体限制见下文。进京证提醒发文本，任务完成提醒用 Markdown 卡片展示最后一条助手回复。两者使用同一个地址，请选择只有预期接收人能看到的群。
+项目通知统一发送到飞书自定义机器人所在的**群聊**。进京证提醒发文本，任务完成提醒用 Markdown 卡片展示最后一条助手回复。两者都优先艾特配置的用户；缺少姓名或有效格式的 Open ID 时，照常发群消息，不艾特，也不改为艾特所有人。Webhook 不能发私聊，请选择只有预期接收人能看到的群。
 
 ## 配置
 
 1. 在目标飞书群里进入 **设置 → 群机器人 → 添加机器人 → 自定义机器人**，复制完整 Webhook。
-2. 在**运行 DSH 的机器上**，用**运行 DSH 的账号**编辑 `~/.feishu-webhook`。只放一行完整的 HTTPS 地址，不加引号、变量名或 JSON。每台发通知的机器都要单独配置；地址带密钥，不要贴进会话、日志或 Git。
+2. 在**运行 DSH 的机器上**，用**运行 DSH 的账号**编辑 `~/.feishu-webhook`。地址、姓名和 Open ID 都写在同一文件里，按以下顺序逐行填写，不加引号、变量名或 JSON。每台发通知的机器都要单独配置；地址带密钥，不要贴进会话、日志或 Git。
+
+   ```text
+   https://open.feishu.cn/open-apis/bot/v2/hook/示例占位符
+   张三
+   ou_xxx
+   ```
+
+   第一行是完整 Webhook，必填。第二行是飞书显示姓名，第三行是 `ou_` 开头的 Open ID；被艾特的人必须在机器人所在群里。不想艾特时，只填第一行即可；已有的单行配置不用改。姓名或 Open ID 填空、或 Open ID 格式不对时，不发送艾特。
 
    ```sh
    (umask 077; touch "$HOME/.feishu-webhook")
@@ -13,11 +21,11 @@
    vi "$HOME/.feishu-webhook"
    ```
 
-3. 新代码会在发送时读取文件，更新地址不需要再重启。迁移时不回退到旧的通知配置或环境变量。项目目前不生成签名；可优先在机器人上设置发送服务器的出口 IP 白名单。启用关键词时，要确保通知正文满足规则；若启用了签名校验，下方无签名示例和项目的自动推送都会失败。
+3. 发送时读取文件，修改地址、姓名或 Open ID 不需要重启。迁移时不回退到旧的通知配置或环境变量。项目目前不生成签名；可优先在机器人上设置发送服务器的出口 IP 白名单。启用关键词时，要确保通知正文满足规则；若启用了签名校验，下方无签名示例和项目的自动推送都会失败。
 
 ## 发一条通知
 
-当用户明确要求发通知，或已有明确授权的自动任务需要提醒时，在配置了 Webhook 的机器上发送。只写接收人需要的信息，先确认适合发到该群；不发送凭据或未经授权的私人数据。下例发送一条文本，地址直接从文件读取，不出现在命令参数或结果中。替换示例正文后执行，**执行会真实发群消息**。
+当用户明确要求发通知，或已有明确授权的自动任务需要提醒时，在配置了 Webhook 的机器上发送。只写接收人需要的信息，先确认适合发到该群；不发送凭据或未经授权的私人数据。下例发送一条文本，先尝试艾特文件里配置的用户，未配置时只发正文；地址不出现在命令参数或结果中。替换示例正文后执行，**执行会真实发群消息**。
 
 ```sh
 node --input-type=module - <<'JS'
@@ -25,18 +33,22 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-let webhook;
-try { webhook = readFileSync(join(homedir(), '.feishu-webhook'), 'utf8').trim(); } catch {}
+let webhook, name, openId;
+try {
+  [webhook, name, openId] = readFileSync(join(homedir(), '.feishu-webhook'), 'utf8').split(/\r?\n/, 3).map(line => line.trim());
+} catch {}
 if (!/^https:\/\/open\.(?:feishu\.cn|larksuite\.com|larkoffice\.com)\/open-apis\/bot\/v2\/hook\/[\w-]+$/.test(webhook ?? '')) {
   console.error('请先配置有效的 ~/.feishu-webhook');
   process.exit(1);
 }
 try {
+  const mention = name && /^ou_[\w-]+$/.test(openId ?? '')
+    ? `<at user_id="${openId}">${name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</at> ` : '';
   const response = await fetch(webhook, {
     method: 'POST',
     redirect: 'error',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ msg_type: 'text', content: { text: '示例通知：任务已完成。' } }),
+    body: JSON.stringify({ msg_type: 'text', content: { text: `${mention}示例通知：任务已完成。` } }),
     signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
