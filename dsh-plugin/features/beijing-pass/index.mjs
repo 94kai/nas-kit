@@ -1,5 +1,7 @@
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { BeijingPassAutomation, permitDate, permitDecision } from './automation.mjs';
 
 const ROOT = '/api/modules/beijing-pass';
@@ -7,10 +9,10 @@ const DEFAULTS = {
   stateUrl: 'https://jjz.jtgl.beijing.gov.cn:2443/pro//applyRecordController/stateList',
   ssoUrl: 'https://ssp.jtgl.beijing.gov.cn/auth/getSsoUserToken',
   stateAuth: '',
-  ssoAuth: '',
-  wecomWebhook: ''
+  ssoAuth: ''
 };
-const WECOM_WEBHOOK = /^https:\/\/qyapi\.weixin\.qq\.com\/cgi-bin\/webhook\/send\?key=[\w-]+$/;
+const FEISHU_WEBHOOK_FILE = path.join(homedir(), '.feishu-webhook');
+const FEISHU_WEBHOOK = /^https:\/\/open\.(?:feishu\.cn|larksuite\.com|larkoffice\.com)\/open-apis\/bot\/v2\/hook\/[\w-]+$/;
 const POLL_INTERVAL_MS = 60_000;
 const MAX_POLL_ATTEMPTS = 15;
 const USER_AGENT = 'Mozilla/5.0 (Linux; Android 16; V2436A Build/BP2A.250605.031.A3_V000L1; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/151.0.7922.200 Mobile Safari/537.36 uni-app Html5Plus/1.0 (Immersed/38.153847)';
@@ -74,14 +76,17 @@ export class BeijingPassModule {
     res.end(body); return true;
   }
 
-  get wecomWebhook() {
-    const webhook = String(this.config.wecomWebhook || process.env.BEIJING_PASS_WECOM_WEBHOOK || '').trim();
-    return WECOM_WEBHOOK.test(webhook) ? webhook : '';
+  get feishuWebhook() {
+    try {
+      const webhook = readFileSync(FEISHU_WEBHOOK_FILE, 'utf8').trim();
+      return FEISHU_WEBHOOK.test(webhook) ? webhook : '';
+    } catch { return ''; }
   }
 
   publicConfig() {
     const { stateUrl, stateAuth, ssoUrl, ssoAuth } = this.config;
-    return { stateUrl, ssoUrl, configured: {stateAuth:Boolean(stateAuth),ssoAuth:Boolean(ssoAuth),wecomWebhook:Boolean(this.wecomWebhook)}, meta: this.meta, monitor: this.publicMonitor(), automation: this.automation.publicState() };
+    const automation = this.automation.publicState();
+    return { stateUrl, ssoUrl, configured: {stateAuth:Boolean(stateAuth),ssoAuth:Boolean(ssoAuth),feishuWebhook:automation.notificationConfigured}, meta: this.meta, monitor: this.publicMonitor(), automation };
   }
 
   publicMonitor() {
@@ -150,7 +155,6 @@ export class BeijingPassModule {
 
   async notifyMonitor(record) {
     if (!this.monitor || this.monitor.notificationStatus !== 'pending') return;
-    if (!this.wecomWebhook) { this.monitor.notificationStatus = 'not-configured'; return; }
     this.monitor.notificationStatus = 'sending';
     const stopped = this.monitor.status === 'stopped';
     const finalStatus = stopped ? '轮询已停止，尚未取得最终结果' : this.monitor.lastStatus;
@@ -159,24 +163,24 @@ export class BeijingPassModule {
     const details = [`- 车辆：${this.monitor.plate}`, `- 状态：${finalStatus}`, `- 生效日期：${this.monitor.applyDate}`, `- 类型：${this.monitor.entryType === '01' ? '六环内' : '六环外'}`, `- 已查询：${this.monitor.attempts}/${MAX_POLL_ATTEMPTS} 次`, reason ? `- 说明：${reason}` : '', `- 检查时间：${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}`].filter(Boolean).join('\n');
     const result = await this.sendNotification(title, details);
     this.monitor.notificationStatus = result.status;
-    if (result.error) this.monitor.lastError = `${this.monitor.lastError ? `${this.monitor.lastError}；` : ''}${result.error}`;
+    if (result.status === 'failed') this.monitor.lastError = `${this.monitor.lastError ? `${this.monitor.lastError}；` : ''}${result.error}`;
   }
 
   async sendNotification(title, details) {
-    const webhook = this.wecomWebhook;
-    if (!webhook) return { status: 'not-configured', error: '未配置有效的企业微信 Webhook' };
+    const webhook = this.feishuWebhook;
+    if (!webhook) return { status: 'not-configured', error: '未在 ~/.feishu-webhook 配置有效的飞书 Webhook' };
     if(this.closed) throw httpError('功能正在卸载',503);
     const controller = new AbortController(); this.controllers.add(controller);
     const timer = setTimeout(() => controller.abort(), 12_000);
     try {
-      const content = Buffer.from(`### ${title}\n\n${details}`).subarray(0, 4096).toString('utf8').replace(/\uFFFD$/, '');
-      const response = await fetch(webhook, { method: 'POST', signal: controller.signal, redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ msgtype: 'markdown', markdown: { content } }) });
-      if (!response.ok) return { status: 'failed', error: `企业微信推送失败：HTTP ${response.status}` };
+      const text = Buffer.from(`${title}\n\n${details}`).subarray(0, 4096).toString('utf8').replace(/\uFFFD$/, '');
+      const response = await fetch(webhook, { method: 'POST', signal: controller.signal, redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ msg_type: 'text', content: { text } }) });
+      if (!response.ok) return { status: 'failed', error: `飞书推送失败：HTTP ${response.status}` };
       const data = await response.json();
-      if (data?.errcode !== 0) return { status: 'failed', error: `企业微信推送失败：错误码 ${Number.isInteger(data?.errcode) ? data.errcode : '未知'}` };
+      if (data?.code !== 0) return { status: 'failed', error: `飞书推送失败：错误码 ${Number.isInteger(data?.code) ? data.code : '未知'}` };
       return { status: 'sent' };
     } catch (cause) {
-      const message = `企业微信推送失败：${cause.name === 'AbortError' ? (this.closed ? '请求取消' : '请求超时') : '连接失败或响应无效'}`;
+      const message = `飞书推送失败：${cause.name === 'AbortError' ? (this.closed ? '请求取消' : '请求超时') : '连接失败或响应无效'}`;
       console.error(message);
       return { status: 'failed', error: message };
     } finally { clearTimeout(timer); this.controllers.delete(controller); }
@@ -387,11 +391,6 @@ export class BeijingPassModule {
     if (url.pathname === `${ROOT}/config` && req.method === 'PUT') {
       const input = await this.body(req), credentials = {};
       for (const key of ['stateAuth', 'ssoAuth']) { credentials[key] = String(input[key] || this.config[key] || '').trim(); if (!credentials[key] || credentials[key].length > 4096) throw httpError(`${key} 不能为空或过长`); }
-      const webhook = String(input.wecomWebhook || '').trim();
-      if (webhook) {
-        if (!WECOM_WEBHOOK.test(webhook)) throw httpError('请输入完整的企业微信群机器人 Webhook 地址');
-        credentials.wecomWebhook = webhook;
-      }
       this.config = { ...this.config, ...credentials }; this.meta.updatedAt = new Date().toISOString(); await this.save();
       return this.send(res, 200, this.publicConfig());
     }

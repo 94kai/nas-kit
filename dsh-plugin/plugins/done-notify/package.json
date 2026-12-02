@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "任务完成提醒：App 不在前台时，一轮任务结束经 clawbot 发微信",
+  "description": "任务完成提醒：App 不在前台时，向飞书群推送一轮任务的结果",
   "exports": {
     ".": "./host.js",
     "./locale/*.json": "./locale/*.json",

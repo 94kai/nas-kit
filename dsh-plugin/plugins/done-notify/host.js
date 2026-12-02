@@ -1,9 +1,9 @@
 // 任务完成提醒：记录 App 前后台时间线，判断这一轮任务是否在 App 前台时发起、结束时是否已离开前台，
-// 需要时直接推企业微信群机器人 webhook。只做 Host 半边；前后台由 Android App 上报。
+// 需要时直接推飞书群自定义机器人 webhook。只做 Host 半边；前后台由 Android App 上报。
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { hostname } from 'node:os'
+import { homedir, hostname } from 'node:os'
 
 export const inject = ['connection', 'sessions', 'sessionQuery']
 
@@ -18,6 +18,8 @@ const SETTLE_MS = 4_000
 const RETRY_MS = 2_000
 const MARKDOWN_MAX_BYTES = 4_096
 const WEBHOOK_TIMEOUT_MS = 10_000
+const FEISHU_WEBHOOK_FILE = join(homedir(), '.feishu-webhook')
+const FEISHU_WEBHOOK = /^https:\/\/open\.(?:feishu\.cn|larksuite\.com|larkoffice\.com)\/open-apis\/bot\/v2\/hook\/[\w-]+$/
 
 const base = new URL('../../.local/done-notify/', import.meta.url)
 const configFile = fileURLToPath(new URL('config.json', base))
@@ -103,9 +105,6 @@ function buildMarkdown(device, title, durationMs, answer) {
 export function apply(ctx, config = {}) {
   const log = typeof ctx.logger === 'function' ? ctx.logger('done-notify') : console
   const settings = readJsonFile(configFile) ?? {}
-  const webhook = typeof settings.webhook === 'string' && /^https?:\/\//i.test(settings.webhook.trim())
-    ? settings.webhook.trim()
-    : null
 
   const pending = new Set()
   const later = (fn, ms) => {
@@ -185,18 +184,20 @@ export function apply(ctx, config = {}) {
     },
   }), 'done-notify: presence route')
 
-  // ---- 投递：企业微信群机器人 ----
+  // ---- 投递：飞书群自定义机器人 ----
   const deliver = async content => {
-    if (webhook === null) throw new Error('未配置企业微信 webhook（.local/done-notify/config.json）')
+    const webhook = readTextFile(FEISHU_WEBHOOK_FILE)?.trim() ?? ''
+    if (!FEISHU_WEBHOOK.test(webhook)) throw new Error('未在 ~/.feishu-webhook 配置有效的飞书 Webhook')
     const response = await fetch(webhook, {
       method: 'POST',
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ msgtype: 'markdown', markdown: { content } }),
+      body: JSON.stringify({ msg_type: 'interactive', card: { schema: '2.0', body: { elements: [{ tag: 'markdown', content }] } } }),
       signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
-    })
-    if (!response.ok) throw new Error(`企业微信 webhook HTTP ${response.status}`)
+    }).catch(error => { throw new Error(error.name === 'TimeoutError' ? '飞书 Webhook 请求超时' : '飞书 Webhook 连接失败') })
+    if (!response.ok) throw new Error(`飞书 Webhook HTTP ${response.status}`)
     const body = await response.json().catch(() => null)
-    if (body?.errcode !== 0) throw new Error(`企业微信 webhook 返回 ${body?.errcode ?? '?'} ${body?.errmsg ?? ''}`.trim())
+    if (body?.code !== 0) throw new Error(`飞书 Webhook 错误码 ${Number.isInteger(body?.code) ? body.code : '未知'}`)
   }
 
   // ---- 消息打标与最后回答 ----

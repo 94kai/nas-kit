@@ -10,6 +10,7 @@
 ## 先读哪个文件
 
 - 改工具箱：本文件 → [`dsh-plugin/AGENTS.md`](dsh-plugin/AGENTS.md) → 对应的 `dsh-plugin/docs/`。
+- 发用户通知或维护 Webhook：[飞书通知指南](dsh-plugin/docs/notifications.md)。
 - 改 Android 客户端：本文件 → [`android/AGENTS.md`](android/AGENTS.md) → [`android/README.md`](android/README.md) 与 `android/docs/android.md`。
 - 子项目的 `AGENTS.md` 和文档是第一手规范；本文件只做导航，不覆盖它们的约束。
 

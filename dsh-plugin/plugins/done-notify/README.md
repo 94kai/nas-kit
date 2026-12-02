@@ -1,6 +1,6 @@
 # 任务完成提醒 · Done notify（独立插件）
 
-`@local/done-notify`：从手机 App 的 WebView 发起的任务，完成时 App 已经不在前台，就推一条**企业微信群机器人**消息。
+`@local/done-notify`：从手机 App 的 WebView 发起的任务，完成时 App 已经不在前台，就由**飞书群自定义机器人**推送一张卡片。
 
 只有 Host 半边，**没有客户端脚本、没有心跳**：App 的前后台状态由 Android Agent（仓库根目录 `android/`）的 `MainActivity` 在 `onResume` / `onPause` / 切导航时主动上报。两台机器各自直连 webhook，没有中继。
 
@@ -22,7 +22,8 @@ App 前台/后台/切导航 ──POST /api/done-notify/presence──▶ 时间
 
 | 路径 | 说明 |
 | --- | --- |
-| `.local/done-notify/config.json` | `{"webhook": "企业微信群机器人地址", "device": "可选，覆盖设备名前缀"}` |
+| `~/.feishu-webhook` | 飞书群自定义机器人完整地址，一行纯文本；每次投递时读取。见[飞书通知指南](../../docs/notifications.md) |
+| `.local/done-notify/config.json` | `{"device": "可选，覆盖设备名前缀"}`；旧 `webhook` 字段不再读取 |
 | `.local/done-notify/presence.json` | 前后台时间线（`{version:1, entries:[{at,state}]}`），目录 0700、文件 0600，只留 24 小时 |
 | `.local/done-notify/deliver.log` | 诊断日志：`presence` / `mark` / `finish` 的判定与投递结果，不记消息正文 |
 
@@ -35,7 +36,7 @@ POST /api/done-notify/presence      # 登录态路由，X-Done-Notify: 1
 {"state":"foreground"|"background"} # → 204
 ```
 
-投递走 `https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…`，`msgtype: markdown`，校验返回 `errcode === 0`；失败重试一次，结果写进 `deliver.log`。
+投递走飞书自定义机器人的 HTTPS Webhook，不跟随重定向；消息类型为 `interactive`，HTTP 成功且 `code === 0` 视为飞书接受。失败重试一次，结果写进 `deliver.log`，不记录地址和正文；迁移未向真实群试发。
 
 每轮只发一条消息：设备、标题、耗时及本轮最后一条助手回复的正文，保留原始换行，不发送思考或工具过程。整条 Markdown 消息按 UTF-8 限制为 4096 字节（含标题和超长提示）；能放下就发全文，超过时截断并标记，不拆成多条。
 
@@ -44,7 +45,7 @@ POST /api/done-notify/presence      # 登录态路由，X-Done-Notify: 1
 - 判定依据只有 App 上报的时刻，以服务端时间戳为准；手机时钟不参与判定。
 - 「前台」只看 DSH 的 WebView 页面：从 DSH 页面点进 App 的「聊天」入口会算作离开。
 - 同一台机器的桌面浏览器发起、而手机 App 恰好在前台时，会被当作 App 发起（无法只凭消息区分来源）。
-- 群机器人限制 20 条/分钟；上报失败不重试，下一次前后台切换会重新上报。
+- 群机器人频率限制见[飞书通知指南](../../docs/notifications.md)；前后台上报失败不重试，下一次切换会重新上报。
 
 ## 安装
 
@@ -53,4 +54,4 @@ POST /api/done-notify/presence      # 登录态路由，X-Done-Notify: 1
 plugin_manager install_bundle  target: link:/绝对路径/dsh-plugin/plugins/done-notify
 ```
 
-装好后重载插件（或重启 DSH）生效。每台机器各自写一份 `.local/done-notify/config.json`；手机端需要 Android Agent 0.11.11 及以上版本才会上报。
+装好后重载插件（或重启 DSH）生效。在每台运行 DSH 的机器上为服务运行用户配置 `~/.feishu-webhook`；手机端需要 Android Agent 0.11.11 及以上版本才会上报。
