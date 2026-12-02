@@ -51,4 +51,5 @@ APK 安装、真机验收与 DSH 插件重载的注意事项见 [`android/docs/a
 - 两个上游仓库的提交历史已完整合入本仓库，分别位于 `dsh-plugin/` 与 `android/`（原 `fn-aio/` 目录，Android 客户端 2026-12 起独立到根目录，飞牛 AIO 服务端已移除；单文件回溯用 `git log --follow -- <文件>`）。
 - 合并前的上游为 `git@github.com:94kai/dsh-plugin.git`（`master`）和 `git@github.com:94kai/fn-aio.git`（`main`，含现 `android/` 源码）。
 - 远端为 `git@github.com:94kai/nas-kit.git`（`origin`），`main` 已跟踪 `origin/main`；两个旧上游地址只作历史参考，不要强推。
+- 本仓库由两台设备同时迭代，每次 `git push` 前先 `git fetch origin && git rebase origin/main`，把自己的提交叠到最新远端之上再推；rebase 冲突不要用强推或 merge 绕过，解决不了就停下来说明。
 - 本文件是仓库级导航；修改任一子项目的行为、安全边界或配置结构时，同步更新该项目自己的 README、文档和 `AGENTS.md`。
