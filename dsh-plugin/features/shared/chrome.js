@@ -157,19 +157,28 @@ function KitPencilIcon() {
     h('path', { d: 'M4 20h4l11-11-4-4L4 16z' }), h('path', { d: 'M13 7l4 4' }));
 }
 
-// ---- Tab bar: 首页 · (up to 3 pinned tools) · 会话 ----
-const KIT_TABBAR_CSS = `.kit-tabbar{flex:none;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;padding:7px 6px 0;height:56px;box-sizing:content-box;padding-bottom:env(safe-area-inset-bottom,0px);border-top:1px solid color-mix(in srgb,var(--dsw-alias-label-primary) 9%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-base) 92%,transparent);backdrop-filter:blur(16px);position:relative;z-index:4}
-.kit-tab{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;padding:2px 0;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);font-family:inherit;font-size:10.5px;font-weight:500;line-height:1.2;cursor:pointer;text-decoration:none}
-.kit-tab .kit-tab-pill{display:grid;place-items:center;width:44px;height:30px;border-radius:15px;color:inherit;transition:background-color .15s,color .15s}
-.kit-tab .kit-tab-pill svg{width:23px;height:23px}
-.kit-tab .kit-tab-label{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.kit-tab[aria-current=page]{color:var(--dsw-alias-label-primary);font-weight:650}
-.kit-tab[aria-current=page] .kit-tab-pill{background:color-mix(in srgb,var(--kit-accent) 15%,var(--dsw-alias-bg-base));color:var(--kit-accent)}
-.kit-tab:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px;border-radius:12px}
-@media(prefers-reduced-motion:reduce){.kit-tab .kit-tab-pill{transition:none}}`;
+// ---- Tab bar: 首页 · (up to 3 pinned tools) ----
+// Every rule is scoped under .kit-tabbar / .kit-fabwrap: page-level control
+// resets (.pk-media button, ...) are more specific than a bare .kit-tab and
+// would otherwise turn the tabs into bordered boxes.
+const KIT_TABBAR_CSS = `.kit-tabbar{flex:none;box-sizing:border-box;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;height:calc(58px + env(safe-area-inset-bottom,0px));padding:6px 6px calc(4px + env(safe-area-inset-bottom,0px));overflow:hidden;border-top:1px solid color-mix(in srgb,var(--dsw-alias-label-primary) 9%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-base) 92%,transparent);backdrop-filter:blur(16px);position:relative;z-index:4}
+.kit-tabbar .kit-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:100%;min-width:0;min-height:0;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);font-family:inherit;font-size:10.5px;font-weight:500;line-height:1.15;cursor:pointer;text-decoration:none}
+.kit-tabbar .kit-tab .kit-tab-pill{display:grid;place-items:center;flex:none;width:44px;height:29px;border-radius:15px;color:inherit;transition:background-color .15s,color .15s}
+.kit-tabbar .kit-tab .kit-tab-pill svg{width:23px;height:23px}
+.kit-tabbar .kit-tab .kit-tab-label{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kit-tabbar .kit-tab[aria-current=page]{color:var(--dsw-alias-label-primary);font-weight:650}
+.kit-tabbar .kit-tab[aria-current=page] .kit-tab-pill{background:color-mix(in srgb,var(--kit-accent) 15%,var(--dsw-alias-bg-base));color:var(--kit-accent)}
+.kit-tabbar .kit-tab:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px;border-radius:12px}
+@media(prefers-reduced-motion:reduce){.kit-tabbar .kit-tab .kit-tab-pill{transition:none}}
+.kit-fabwrap{display:contents}
+.kit-fabwrap .kit-fab{position:fixed;right:16px;bottom:calc(72px + env(safe-area-inset-bottom,0px));z-index:5;display:grid;place-items:center;width:46px;height:46px;min-width:0;min-height:0;padding:0;border:1px solid color-mix(in srgb,var(--dsw-alias-label-primary) 12%,transparent);border-radius:50%;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);box-shadow:0 6px 18px rgb(0 0 0 / .16);cursor:pointer;font-family:inherit}
+.kit-fabwrap .kit-fab svg{width:22px;height:22px}
+.kit-fabwrap .kit-fab:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.kit-fabwrap .kit-fab:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}`;
 
 // Pages render this at the bottom of their root section. Tab roots highlight
-// themselves; pages opened from the home grid highlight 首页.
+// themselves; pages opened from the home grid highlight 首页. 会话 is the round
+// chat button floating above the bar, so the bar only carries 首页 + pinned tools.
 function KitTabBar({ active, open, chat }) {
   const tabs = kitUseTabs();
   const items = [{ id: KIT_HOME, label: '首页', accent: KIT_HOME_ACCENT, icon: KitHomeIcon }];
@@ -182,9 +191,10 @@ function KitTabBar({ active, open, chat }) {
     'aria-current': current === item.id ? 'page' : undefined, onClick },
     h('span', { className: 'kit-tab-pill' }, h(item.icon)), h('span', { className: 'kit-tab-label' }, item.label));
   return h(React.Fragment, null, h('style', null, KIT_TABBAR_CSS),
+    h('div', { className: 'kit-fabwrap' },
+      chat ? h('button', { type: 'button', className: 'kit-fab', title: '返回会话', 'aria-label': '返回会话', onClick: chat }, h(KitChatIcon)) : null),
     h('nav', { className: 'kit-tabbar', role: 'navigation', 'aria-label': '工具箱导航' },
-      ...items.map(item => tab(item, () => open(item.id))),
-      tab({ id: 'conversation', label: '会话', accent: 'var(--dsw-alias-label-secondary)', icon: KitChatIcon }, chat)));
+      ...items.map(item => tab(item, () => open(item.id)))));
 }
 
 // ---- App bar: pinned pages show their icon chip; pages opened from home show a back arrow ----
