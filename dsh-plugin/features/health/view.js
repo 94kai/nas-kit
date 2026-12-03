@@ -40,7 +40,7 @@ function createHealthView(React, { t, h, useApi, useTask, button, field, select,
     const recordFields = columns.filter((c) => allFields || ["c0", "c1"].includes(c.id) || data?.person.visible.includes(c.id) || String(editor?.cells[c.id] ?? "").trim());
     return h('div',{className:'pk-records-page pk-compact-content'},
       h('fieldset',{className:'pk-u-fieldset pk-compact-main',disabled:task.busy},
-        h('div',{className:'pk-compact-toolbar'},button('首页',home),button('会话',chat),
+        h('div',{className:'pk-compact-toolbar'},
           h('select',{'aria-label':'人员',value:personId,disabled:!people.length,onChange:e=>{setQuery('');task.run(()=>load(e.target.value),'');}},people.length?people.map(p=>h('option',{key:p.id,value:String(p.id)},p.name)):h('option',{value:''},'暂无人员')),
           button('新增',()=>edit(),!data,'primary'),
           h('div',{className:'pk-compact-more',ref:menuRef},h('button',{type:'button',ref:moreRef,'aria-expanded':menu,'aria-controls':'pk-health-more-actions',onClick:()=>setMenu(!menu)},'更多'),menu&&h('div',{id:'pk-health-more-actions',className:'pk-compact-menu'},

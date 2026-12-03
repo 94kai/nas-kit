@@ -27,8 +27,8 @@ function fixture() {
 test('built music panel no longer embeds the xiaoai switch', () => {
   const { render, nodes } = fixture();
   const all = nodes(render('pocket-kit.music'));
-  assert.ok(all.some(node => node.type === 'h1' && node.children.includes('音乐')));
-  assert.ok(all.some(node => typeof node.type === 'function' && node.type.name === 'KitNavActions' && typeof node.props.chat === 'function'));
+  assert.ok(all.some(node => typeof node.type === 'function' && node.type.name === 'KitAppBar' && node.props.title === '音乐' && node.props.panel === 'pocket-kit.music'));
+  assert.ok(all.some(node => typeof node.type === 'function' && node.type.name === 'KitTabBar' && typeof node.props.open === 'function' && typeof node.props.chat === 'function'));
   assert.ok(!all.some(node => node.type === 'nav' && node.props['aria-label'] === '功能切换'));
   assert.ok(!all.some(node => node.type === 'button' && node.children.includes('小爱音乐')));
 });

@@ -20,10 +20,9 @@ window.__ModuleLoader__.load({
       .shortcuts-links-page a:focus-visible, .shortcuts-links-page button:focus-visible { outline:2px solid var(--dsw-alias-label-primary); outline-offset:2px; }
       .shortcuts-links-button { background: transparent; color: inherit; font: inherit; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; padding: 6px 10px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
       .shortcuts-links-page a:focus-visible, .shortcuts-links-page button:focus-visible { outline:2px solid var(--dsw-alias-label-primary); outline-offset:2px; }
-      .shortcuts-links-page { box-sizing: border-box; height: 100%; min-width: 0; overflow: auto; padding: 28px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); font-size: 14px; line-height: 1.6; }
+      .shortcuts-links-page { box-sizing: border-box; height: 100%; min-width: 0; display: flex; flex-direction: column; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); font-size: 14px; line-height: 1.6; } .shortcuts-links-page-scroll { flex: 1; min-height: 0; overflow: auto; padding: 20px 28px 24px; box-sizing: border-box; }
       .shortcuts-links-page-inner { max-width: 1000px; margin: 0 auto; }
       .shortcuts-links-page header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-      @media (min-width: 641px) { .shortcuts-links-page header { padding-top: 32px; } html.pk-immersive .shortcuts-links-page header { padding-top: 0; } }
       .shortcuts-links-page h1 { font-size: 22px; margin: 0; }
       .shortcuts-links-page h2 { font-size: 16px; margin: 0; }
       .shortcuts-links-muted { color: var(--dsw-alias-label-tertiary); }
@@ -36,7 +35,7 @@ window.__ModuleLoader__.load({
       .shortcuts-links-actions { display: flex; gap: 8px; flex-wrap: wrap; }
       .shortcuts-links-notes { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 8px 0; padding: 12px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2); user-select: text; }
       .shortcuts-links-note-heading { margin-top: 16px; font-size: 12px; color: var(--dsw-alias-label-tertiary); }
-      @media (max-width: 600px) { .shortcuts-links-page { padding: 18px; } }
+      @media (max-width: 600px) { .shortcuts-links-page-scroll { padding: 14px 16px 20px; } }
       .shortcuts-links-card-heading > div { min-width:0; overflow-wrap:anywhere; }
       @media (max-width: 640px), (pointer: coarse) {
         .shortcuts-links-button { min-height:44px; }
@@ -110,7 +109,7 @@ window.__ModuleLoader__.load({
           h('button', { className: 'shortcuts-links-button', type: 'submit', disabled: saving }, saving ? '正在保存…' : '保存'),
           h('button', { className: 'shortcuts-links-button', type: 'button', disabled: saving, onClick: onClose }, '取消')));
     }
-    function Page({ t, chat }) {
+    function Page({ t, chat, open }) {
       const state = useBookmarks();
       const [status, setStatus] = React.useState('');
       const [editor, setEditor] = React.useState(null);
@@ -124,9 +123,8 @@ window.__ModuleLoader__.load({
         catch { if (active.current) setStatus(t('copyError')); }
       }
       return h('section', { className: 'shortcuts-links-page', 'aria-label': t('heading') }, h('style', null, css),
-        h('div', { className: 'shortcuts-links-page-inner' },
-          h('header', null, h('h1', null, t('heading')),
-            h(KitNavActions, { chat })),
+        h(KitAppBar, { panel: 'shortcuts', title: t('heading'), open }),
+        h('div', { className: 'shortcuts-links-page-scroll' }, h('div', { className: 'shortcuts-links-page-inner' },
           h('p', { className: 'shortcuts-links-muted' }, t('description')),
           h('div', { role: 'status', 'aria-live': 'polite' }, status),
           h('div', { className: 'shortcuts-links-actions' },
@@ -148,14 +146,15 @@ window.__ModuleLoader__.load({
             h('div', { className: 'shortcuts-links-note-heading' }, t('notes')),
             h('pre', { className: 'shortcuts-links-notes' }, item.notes || t('noNotes')),
             item.notes ? h('button', { className: 'shortcuts-links-button', onClick: () => copy(item.notes) }, t('copyNotes')) : null,
-          )))));
+          ))))),
+        h(KitTabBar, { active: 'shortcuts', open, chat }));
     }
     return {
       inject: ['slots', 'locale', 'layout'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh: dictionaries.zh, en: dictionaries.zh }));
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'shortcuts', locale: NS },
-          props => h(Page, { ...props, chat: () => ctx.layout.selectPanel(null) })));
+          props => h(Page, { ...props, open: id => ctx.layout.selectPanel(id), chat: () => ctx.layout.selectPanel(null) })));
 
       },
     };

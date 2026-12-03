@@ -2,6 +2,12 @@
 // Keep panel keys in sync with the registrations in features/*/client.js.
 const KIT_HOME = 'pocket-kit.home';
 const KIT_LAST_KEY = 'pocket-kit.last-panel.v1';
+const KIT_TABS_KEY = 'pocket-kit.tabs.v1';
+const KIT_TAB_LIMIT = 3;
+const KIT_TAB_EVENT = 'pocket-kit:tabs-changed';
+// Tab roots the first launch pins: 清单 · 小爱音乐 · 健康. Users edit this on the home page.
+const KIT_DEFAULT_TABS = ['local.outing-checklist', 'pocket-kit.xiaoai', 'pocket-kit.health'];
+const KIT_HOME_ACCENT = '#6f5cf0';
 const KIT_PANELS = new Set([
   'pocket-kit.home',
   'pocket-kit.music',
@@ -10,6 +16,7 @@ const KIT_PANELS = new Set([
   'pocket-kit.health',
   'pocket-kit.beijing-pass',
   'pocket-kit.bill-manager',
+  'pocket-kit.cron',
   'shortcuts',
   'local.outing-checklist',
   // The native terminal entry is intentionally excluded: returning to it would
@@ -37,6 +44,42 @@ function kitRememberPanel(id) {
 function kitOpenLast(ctx) {
   const target = kitLastPanel();
   try { ctx.layout.selectPanel(target); } catch { ctx.layout.selectPanel(KIT_HOME); }
+}
+
+// ---- Tool registry: metadata the tab bar needs without rendering the home slot ----
+// Each factory gets its own copy of this file, so the registry lives on window.
+const KIT_TOOLS = Symbol.for('pocket-kit.tools.v1');
+function kitToolMap() {
+  try {
+    if (!window[KIT_TOOLS]) window[KIT_TOOLS] = new Map();
+    return window[KIT_TOOLS];
+  } catch { return new Map(); }
+}
+// meta: { card, title, accent, order, icon: () => svg }
+function kitRegisterTool(panel, meta) { kitToolMap().set(panel, { panel, ...meta }); }
+function kitTool(panel) { return kitToolMap().get(panel); }
+function kitTools() { return [...kitToolMap().values()].sort((a, b) => (a.order || 0) - (b.order || 0)); }
+
+// ---- Tab bar configuration ----
+function kitTabs() {
+  let list = null;
+  try { const raw = kitStorage()?.getItem(KIT_TABS_KEY); if (raw) list = JSON.parse(raw); } catch {}
+  if (!Array.isArray(list)) list = KIT_DEFAULT_TABS;
+  return list.filter(id => typeof id === 'string' && KIT_PANELS.has(id)).slice(0, KIT_TAB_LIMIT);
+}
+function kitSaveTabs(list) {
+  try { kitStorage()?.setItem(KIT_TABS_KEY, JSON.stringify(list.slice(0, KIT_TAB_LIMIT))); } catch {}
+  try { window.dispatchEvent(new Event(KIT_TAB_EVENT)); } catch {}
+}
+function kitUseTabs() {
+  const [tabs, setTabs] = React.useState(kitTabs);
+  React.useEffect(() => {
+    const reload = () => setTabs(kitTabs());
+    window.addEventListener(KIT_TAB_EVENT, reload);
+    window.addEventListener('storage', reload);
+    return () => { window.removeEventListener(KIT_TAB_EVENT, reload); window.removeEventListener('storage', reload); };
+  }, []);
+  return tabs;
 }
 
 const KIT_HISTORY_KEY = Symbol.for('pocket-kit.history.v1');
@@ -96,34 +139,79 @@ function kitTrackLastPanel(ctx) {
   return () => { unsubscribe?.(); stopHistory?.(); };
 }
 
-const KIT_NAV_CSS = `.kit-nav{display:inline-flex;align-items:center;min-width:0;margin-left:auto;border:1px solid color-mix(in srgb,var(--dsw-alias-label-primary) 10%,transparent);border-radius:11px;background:var(--dsw-alias-bg-base)}.kit-nav .kit-nav-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 13px;border:0;border-radius:10px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;font-weight:600;line-height:1;white-space:nowrap;cursor:pointer;transition:background-color .15s}.kit-nav .kit-nav-btn+.kit-nav-btn{box-shadow:inset 1px 0 0 color-mix(in srgb,var(--dsw-alias-label-primary) 9%,transparent)}.kit-nav .kit-nav-btn:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 5%,transparent)}.kit-nav .kit-nav-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}.kit-nav .kit-nav-btn svg{width:15px;height:15px;flex:none;opacity:.82}.kit-nav-icons{gap:2px;padding:3px;border-color:color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent);border-radius:13px;background:color-mix(in srgb,var(--dsw-alias-bg-base) 86%,transparent);box-shadow:0 1px 2px #00000008}.kit-nav .kit-nav-icon{display:grid;place-items:center;width:38px;height:38px;min-height:38px;padding:0;border:0;border-radius:9px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background-color .15s,color .15s}.kit-nav .kit-nav-icon:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.kit-nav .kit-nav-icon:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-1px}.kit-nav .kit-nav-icon svg{width:18px;height:18px}.kit-nav-compact{justify-content:flex-end}@media(max-width:640px){.kit-nav{width:auto;justify-content:flex-end}.kit-nav .kit-nav-btn{min-height:38px;padding:0 12px}.kit-nav .kit-nav-icon{width:40px;height:40px;min-height:40px}}@media(prefers-reduced-motion:reduce){.kit-nav .kit-nav-btn{transition:none}}`;
-
+// ---- Icons ----
 function KitChatIcon() {
   return h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
     h('path', { d: 'M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v7A2.5 2.5 0 0 1 17.5 15H9l-5 4V5.5z' }),
     h('path', { d: 'M8 8h8M8 11h5' }));
 }
-
 function KitHomeIcon() {
   return h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-    h('path', { d: 'M4 11.5 12 4l8 7.5' }),
-    h('path', { d: 'M6.5 10v9h11v-9M10 19v-5h4v5' }));
+    h('path', { d: 'M4 7h16v14H4z' }), h('path', { d: 'M9 7V3h6v4' }), h('path', { d: 'M4 12h16' }), h('path', { d: 'M10 12v3h4v-3' }));
+}
+function KitBackIcon() {
+  return h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, h('path', { d: 'M15 5l-7 7 7 7' }));
+}
+function KitPencilIcon() {
+  return h('svg', { viewBox: '0 0 24 24', width: 15, height: 15, fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+    h('path', { d: 'M4 20h4l11-11-4-4L4 16z' }), h('path', { d: 'M13 7l4 4' }));
 }
 
-function KitNavActions({ chat, compact = false }) {
-  const standalone = typeof window !== 'undefined'
-    && window.__pkStandalone === true
-    && typeof window.__pkStandaloneHome === 'function';
-  if (standalone) {
-    const showHome = window.__pkStandalonePanel !== 'pocket-kit.home';
-    return h(React.Fragment, null,
-      h('style', null, KIT_NAV_CSS),
-      h('div', { className: 'kit-nav kit-nav-icons' + (compact ? ' kit-nav-compact' : ''), role: 'group', 'aria-label': '页面导航' },
-        showHome && h('button', { type: 'button', className: 'kit-nav-icon', onClick: () => window.__pkStandaloneHome(), 'aria-label': '返回工具箱', title: '返回工具箱' }, h(KitHomeIcon)),
-        h('button', { type: 'button', className: 'kit-nav-icon', onClick: chat, 'aria-label': '返回会话', title: '返回会话' }, h(KitChatIcon))));
+// ---- Tab bar: 首页 · (up to 3 pinned tools) · 会话 ----
+const KIT_TABBAR_CSS = `.kit-tabbar{flex:none;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;padding:7px 6px 0;height:56px;box-sizing:content-box;padding-bottom:env(safe-area-inset-bottom,0px);border-top:1px solid color-mix(in srgb,var(--dsw-alias-label-primary) 9%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-base) 92%,transparent);backdrop-filter:blur(16px);position:relative;z-index:4}
+.kit-tab{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;padding:2px 0;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);font-family:inherit;font-size:10.5px;font-weight:500;line-height:1.2;cursor:pointer;text-decoration:none}
+.kit-tab .kit-tab-pill{display:grid;place-items:center;width:44px;height:30px;border-radius:15px;color:inherit;transition:background-color .15s,color .15s}
+.kit-tab .kit-tab-pill svg{width:23px;height:23px}
+.kit-tab .kit-tab-label{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kit-tab[aria-current=page]{color:var(--dsw-alias-label-primary);font-weight:650}
+.kit-tab[aria-current=page] .kit-tab-pill{background:color-mix(in srgb,var(--kit-accent) 15%,var(--dsw-alias-bg-base));color:var(--kit-accent)}
+.kit-tab:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px;border-radius:12px}
+@media(prefers-reduced-motion:reduce){.kit-tab .kit-tab-pill{transition:none}}`;
+
+// Pages render this at the bottom of their root section. Tab roots highlight
+// themselves; pages opened from the home grid highlight 首页.
+function KitTabBar({ active, open, chat }) {
+  const tabs = kitUseTabs();
+  const items = [{ id: KIT_HOME, label: '首页', accent: KIT_HOME_ACCENT, icon: KitHomeIcon }];
+  for (const id of tabs) {
+    const meta = kitTool(id);
+    if (meta) items.push({ id, label: meta.title, accent: meta.accent, icon: meta.icon });
   }
-  return h(React.Fragment, null,
-    h('style', null, KIT_NAV_CSS),
-    h('div', { className: 'kit-nav' + (compact ? ' kit-nav-compact' : ''), role: 'group', 'aria-label': '页面导航' },
-      h('button', { type: 'button', className: 'kit-nav-btn', onClick: chat, 'aria-label': '返回会话' }, h(KitChatIcon), h('span', null, '返回会话'))));
+  const current = items.some(item => item.id === active) ? active : KIT_HOME;
+  const tab = (item, onClick) => h('button', { key: item.id, type: 'button', className: 'kit-tab', style: { '--kit-accent': item.accent },
+    'aria-current': current === item.id ? 'page' : undefined, onClick },
+    h('span', { className: 'kit-tab-pill' }, h(item.icon)), h('span', { className: 'kit-tab-label' }, item.label));
+  return h(React.Fragment, null, h('style', null, KIT_TABBAR_CSS),
+    h('nav', { className: 'kit-tabbar', role: 'navigation', 'aria-label': '工具箱导航' },
+      ...items.map(item => tab(item, () => open(item.id))),
+      tab({ id: 'conversation', label: '会话', accent: 'var(--dsw-alias-label-secondary)', icon: KitChatIcon }, chat)));
+}
+
+// ---- App bar: pinned pages show their icon chip; pages opened from home show a back arrow ----
+const KIT_APPBAR_CSS = `.kit-appbar{flex:none;display:flex;align-items:center;gap:2px;height:52px;padding:0 2px;min-width:0}
+.kit-appbar .kit-appbar-icon{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;flex:none;margin-left:6px;background:color-mix(in srgb,var(--kit-accent) 14%,var(--dsw-alias-bg-base));color:var(--kit-accent)}
+.kit-appbar .kit-appbar-icon svg{width:16px;height:16px}
+.kit-appbar .kit-appbar-back{display:grid;place-items:center;width:44px;height:44px;margin-left:-6px;border:0;border-radius:12px;background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer}
+.kit-appbar .kit-appbar-back svg{width:24px;height:24px}
+.kit-appbar .kit-appbar-back:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.kit-appbar h1{flex:1;min-width:0;margin:0 0 0 8px;font-size:17px;font-weight:650;letter-spacing:-.2px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kit-appbar .kit-appbar-actions{display:flex;align-items:center;gap:2px;margin-left:auto;flex:none}
+.kit-appbar .kit-appbar-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:36px;height:36px;padding:0 8px;border:0;border-radius:10px;background:transparent;color:var(--kit-accent,var(--dsw-alias-label-primary));font-family:inherit;font-size:14px;font-weight:600;line-height:1;cursor:pointer;white-space:nowrap}
+.kit-appbar .kit-appbar-btn svg{width:20px;height:20px}
+.kit-appbar .kit-appbar-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.kit-appbar .kit-appbar-btn:disabled{opacity:.5;cursor:default}
+.kit-appbar :is(button):focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}`;
+
+function KitAppBar({ panel, title, accent, icon, actions, open }) {
+  const tabs = kitUseTabs();
+  const root = panel === KIT_HOME || tabs.includes(panel);
+  return h(React.Fragment, null, h('style', null, KIT_APPBAR_CSS),
+    h('header', { className: 'kit-appbar', style: accent ? { '--kit-accent': accent } : undefined },
+      root ? (icon ? h('span', { className: 'kit-appbar-icon' }, h(icon)) : null)
+        : h('button', { type: 'button', className: 'kit-appbar-back', onClick: () => open(KIT_HOME), 'aria-label': '返回首页', title: '返回首页' }, h(KitBackIcon)),
+      h('h1', null, title),
+      h('div', { className: 'kit-appbar-actions' }, actions || null)));
+}
+function KitAppBarButton({ onClick, children, label, disabled }) {
+  return h('button', { type: 'button', className: 'kit-appbar-btn', onClick, disabled, 'aria-label': label, title: label }, children, label ? h('span', null, label) : null);
 }

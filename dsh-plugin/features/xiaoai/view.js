@@ -194,7 +194,7 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
     const latest = React.useRef({ onClose, busy }); latest.current = { onClose, busy };
     React.useEffect(() => {
       const opener = document.activeElement;
-      const scroller = cardRef.current?.closest('.pk-media');
+      const scroller = cardRef.current?.closest('.pk-media-scroll');
       const previousOverflow = scroller?.style.overflow;
       if (scroller) scroller.style.overflow = 'hidden';
       closeRef.current?.focus();
@@ -233,8 +233,8 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
     const [listName, setListName] = React.useState(''), [listQuery, setListQuery] = React.useState(''), [listHits, setListHits] = React.useState([]), [rule, setRule] = React.useState(blankRule);
     const [assistant, setAssistant] = React.useState({ controls: [], history: {} }), [mode, setMode] = React.useState('speak'), [text, setText] = React.useState(''), [controlDraft, setControlDraft] = React.useState(null), [silent, setSilent] = React.useState(false);
     const [fnos, setFnos] = React.useState({configured:false,connected:false}), [nasOrigin, setNasOrigin] = React.useState(''), [authorizationUrl, setAuthorizationUrl] = React.useState('');
-    const [serviceOpen, setServiceOpen] = React.useState(false), [scheduleDraft, setScheduleDraft] = React.useState(null);
-    const servicePanelId = React.useId(), configFormId = React.useId();
+    const [settingsOpen, setSettingsOpen] = React.useState(false), [modeMenu, setModeMenu] = React.useState(false), [scheduleDraft, setScheduleDraft] = React.useState(null);
+    const configFormId = React.useId();
     const [ruleOpen, setRuleOpen] = React.useState(false), [ruleTrigger, setRuleTrigger] = React.useState('time'), [createListOpen, setCreateListOpen] = React.useState(false);
     const [refreshPending, setRefreshPending] = React.useState([]);
     const refreshLocks = React.useRef(new Set());
@@ -299,7 +299,7 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
       return () => { active.current = false; clearInterval(timer); ++profileSerial.current; collectionGate.current.invalidate(''); ++assistantSerial.current; ++automationSerial.current; };
     }, []);
     React.useEffect(() => {
-      setHits([]); setSearched(false); setSearchedKeyword(''); invalidateCollection(selected); setConfigDraft(null); setListHits([]); setListId(''); setListQuery(''); setListName(''); setRule(blankRule()); setRuleOpen(false); setCreateListOpen(false); setServiceOpen(false); setScheduleDraft(null);
+      setHits([]); setSearched(false); setSearchedKeyword(''); invalidateCollection(selected); setConfigDraft(null); setListHits([]); setListId(''); setListQuery(''); setListName(''); setRule(blankRule()); setRuleOpen(false); setCreateListOpen(false); setModeMenu(false); setScheduleDraft(null);
       if (!selected) return;
       try { localStorage.setItem('pocket-kit-xiaoai-speaker', selected); setPlayMode(localStorage.getItem(`pocket-kit-xiaoai-mode:${selected}`) || 'sequence'); } catch {}
       setVolume(profiles.find(p => p.id === selected)?.volume ?? 30);
@@ -341,8 +341,15 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
     function changeSpeaker(id) { if (action.busy || id === selectedRef.current) return; action.clear(); invalidateCollection(id); selectedRef.current = id; setSelected(id); }
     function switchLibraryTab(id) {
       if (id === libraryTab) return;
-      action.clear(); setConfigDraft(null); setLibraryTab(id);
+      action.clear(); setConfigDraft(null); setModeMenu(false); setLibraryTab(id);
     }
+    React.useEffect(() => {
+      if (!modeMenu) return;
+      const onDown = event => { if (!event.target?.closest?.('.pk-x-mode')) setModeMenu(false); };
+      const onKey = event => { if (event.key === 'Escape') setModeMenu(false); };
+      document.addEventListener('pointerdown', onDown); document.addEventListener('keydown', onKey);
+      return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+    }, [modeMenu]);
     async function refreshLibrary() {
       const id = selectedRef.current;
       if (!id || refreshLocks.current.has(id) || profile?.refreshing) return;
@@ -521,7 +528,7 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
             button(added ? '已加入' : '加入', () => saveAutomation(next => { const list = next.playlists.find(entry => entry.id === chosenList.id); if (!list.songs.some(item => item.path === song.path)) list.songs.push(song); }, '歌曲已加入歌单'), disabled || added));
         })),
         h('h3', null, `歌单中的歌曲（${chosenList.songs.length}）`),
-        tracks(chosenList.songs, 'named', chosenList),
+        h('div', { className: 'pk-x-tracks' }, tracks(chosenList.songs, 'named', chosenList)),
         h('details', { className: 'pk-panel pk-auto-help' }, h('summary', null, '歌单设置'),
           h('form', { key: `${chosenList.id}:${chosenList.name}`, className: 'pk-form', onSubmit: e => { e.preventDefault(); const name = new FormData(e.currentTarget).get('name'); saveAutomation(next => { next.playlists.find(entry => entry.id === chosenList.id).name = String(name).trim(); }, '歌单名称已更新'); } },
             h('label', null, '歌单名称', h('input', { name: 'name', defaultValue: chosenList.name, required: true, maxLength: 40 })),
@@ -544,7 +551,31 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
           h('nav', { className: 'pk-playlist-picker', 'aria-label': '选择歌单' }, lists.map(item => h('button', { type: 'button', key: item.id, 'aria-pressed': item.id === chosenList?.id, onClick: () => { if (item.id === chosenList?.id) return; action.clear(); setListId(item.id); setListHits([]); setListQuery(''); } }, `${item.name}（${item.songs.length}）`))),
           detail) : h('p', { className: 'pk-muted' }, '还没有歌单。点击“新建歌单”开始。'));
     }
-    function playerPanel() {
+    // paths: a d string, an array of d strings, or [d, pathProps] tuples for filled shapes.
+    const xsvg = paths => h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+      ...(Array.isArray(paths) ? paths : [paths]).map(d => Array.isArray(d) ? h('path', { key: d[0], d: d[0], ...d[1] }) : h('path', { key: d, d })));
+    const GEAR = 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z';
+    const MODES = [['sequence', '顺序播放'], ['loop-all', '列表循环'], ['loop-one', '单曲循环'], ['shuffle', '随机播放']];
+    const deviceDot = p => p.speakerConnected ? ' on' : p.online ? ' wait' : '';
+    // Device-first: every profile gets one segment with its connection dot; the
+    // whole page follows the selected speaker. Refresh and settings sit beside it.
+    function DeviceRow() {
+      return h('div', { className: 'pk-x-devrow' },
+        h('div', { className: 'pk-x-devices', role: 'group', 'aria-label': '所选音箱' },
+          profiles.map(p => h('button', { key: p.id, type: 'button', className: 'pk-x-device', 'aria-pressed': p.id === selected, title: `${p.name}：${p.speakerConnected ? '已连接' : p.online ? '等待音箱连接' : p.workerState === 'running' ? '启动中/异常' : '已暂停'}`, onClick: () => changeSpeaker(p.id) },
+            h('span', { className: 'pk-x-dot' + deviceDot(p), 'aria-hidden': 'true' }), p.name))),
+        h('button', { type: 'button', className: 'pk-x-iconbtn', title: '刷新状态和数据', 'aria-label': '刷新状态和数据', disabled: action.busy, onClick: () => perform(refresh, '状态已刷新') }, xsvg('M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5')),
+        h('button', { type: 'button', className: 'pk-x-iconbtn', title: '音箱设置', 'aria-label': '音箱设置', disabled: !profile, onClick: () => setSettingsOpen(true) }, xsvg(GEAR)));
+    }
+    function openConfig() {
+      if (!profile) return;
+      const draft = { name: profile.name, baseUrl: profile.baseUrl, maxResults: profile.maxResults, refreshInterval: profile.refreshInterval };
+      for (const key of ['musicDirs', 'playKeywords', 'stopKeywords', 'refreshKeywords', 'randomKeywords']) draft[key] = (profile[key] || []).join('\n');
+      setConfigDraft(draft);
+    }
+    // Only controls the backend really has: stop (clears the running queue),
+    // play mode and device volume. Collapsed to one line outside the 列表 segment.
+    function NowPlaying({ mini = false }) {
       const currentTitle = profile?.currentSong ? profile.currentSong.replace(/\.[^./]+$/, '') : '';
       const upcoming = (profile?.queue || []).filter(item => !item.current);
       const queueSize = profile?.queueSize ?? upcoming.length;
@@ -552,23 +583,77 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
         !currentTitle ? '不会自动续播' : profile.playMode === 'loop-one' ? '当前曲目将重播' :
         profile.playMode === 'loop-all' ? '播完将重新循环' : profile.playMode === 'shuffle' ? '播完将重新随机' : '当前曲目播完即停止';
       const showQueue = online && connected && upcoming.length > 0;
-      const modes = [['sequence', '顺序播放'], ['loop-all', '列表循环'], ['loop-one', '单曲循环'], ['shuffle', '随机播放']];
-      return h('section', { className: 'pk-panel' },
-        currentTitle ? h('div', { className: 'pk-now' }, h('div', { className: 'pk-now-art', 'aria-hidden': 'true' }, '♪'), h('div', { className: 'pk-now-text' }, h('span', { className: 'pk-now-sub' }, '正在播放'), h('strong', { className: 'pk-now-title' }, h(MarqueeTitle, { text: currentTitle, active: true, className: 'pk-now-title-text' })))) : h('h2', null, '当前未播放'),
-        h('p', { className: 'pk-muted' }, `曲库 ${profile?.librarySize ?? '—'} 首 · 保存列表 ${collection.playlist.length} 首${refreshing ? ' · 正在刷新曲库' : ''}`),
-        showQueue ? h('details', { key: `queue:${selected}`, className: 'pk-auto-help' },
-          h('summary', { style: { minHeight: 44, alignContent: 'center' } }, h('span', { role: 'status' }, `自动切歌 · ${queueStatus}`)),
-          h('p', { className: 'pk-muted' }, '这是 NAS 正在使用的队列，不是下方保存的播放列表。'),
-          h('ol', { className: 'pk-wrap' }, upcoming.map((item, index) => h('li', { key: `${index}:${item.path}` }, item.name.replace(/\.[^./]+$/, '')))),
-          queueSize > upcoming.length ? h('p', { className: 'pk-muted' }, `另有 ${queueSize - upcoming.length} 首未显示`) : null)
-          : h('p', { className: 'pk-muted', role: 'status' }, `自动切歌 · ${queueStatus}`),
-        h('nav', { className: 'pk-tabs pk-modes', 'aria-label': '播放模式' }, modes.map(([id, label]) => h('button', { type: 'button', key: id, 'aria-pressed': playMode === id, onClick: () => changeMode(id) }, label))),
-        volumeRow(value => musicAction('volume', { volume: value }, '音量请求已发送'), unavailable),
-        currentTitle ? h('div', { className: 'pk-actions' },
-          button('停止播放', () => { if (confirm('停止当前播放？播放列表会保留。')) musicAction('stop', {}, '已停止播放；播放列表保留'); }, unavailable, 'pk-danger')) : null,
+      const commitVolume = event => { if (!unavailable) musicAction('volume', { volume: Number(event.currentTarget.value) }, '音量请求已发送'); };
+      const commitKey = event => { if (/^(Arrow|Home$|End$|Page)/.test(event.key)) commitVolume(event); };
+      return h('section', { className: 'pk-x-now' + (mini ? ' mini' : ''), 'aria-label': '正在播放' },
+        h('div', { className: 'pk-x-now-top' },
+          h('span', { className: 'pk-x-art', 'aria-hidden': 'true' }, '♪'),
+          h('div', { className: 'pk-x-now-text' },
+            h(MarqueeTitle, { text: currentTitle || '当前未播放', active: !!currentTitle, className: 'pk-x-now-title' }),
+            h('span', { className: 'pk-x-now-sub' }, mini ? queueStatus : `曲库 ${profile?.librarySize ?? '—'} 首 · 保存列表 ${collection.playlist.length} 首${refreshing ? ' · 正在刷新曲库' : ''}`)),
+          currentTitle ? h('button', { type: 'button', className: 'pk-x-stop', disabled: unavailable, onClick: () => { if (confirm('停止当前播放？播放列表会保留。')) musicAction('stop', {}, '已停止播放；播放列表保留'); } }, xsvg([['M6 6h12v12H6z', { fill: 'currentColor', stroke: 'none' }]]), '停止') : null),
+        mini ? null : h(React.Fragment, null,
+          h('div', { className: 'pk-x-now-foot' },
+            h('span', { className: 'pk-x-now-status', role: 'status' }, `自动切歌 · ${queueStatus}`),
+            h('div', { className: 'pk-x-mode' },
+              h('button', { type: 'button', className: 'pk-x-mode-btn', 'aria-expanded': modeMenu, onClick: () => setModeMenu(value => !value) }, (MODES.find(([id]) => id === playMode) || [null, '顺序播放'])[1], xsvg('M6 9l6 6 6-6')),
+              modeMenu && h('div', { className: 'pk-x-mode-menu', role: 'menu', 'aria-label': '播放模式' }, MODES.map(([id, label]) => h('button', { key: id, type: 'button', role: 'menuitemradio', 'aria-pressed': playMode === id, onClick: () => { setModeMenu(false); changeMode(id); } }, label))))),
+          showQueue ? h('details', { key: `queue:${selected}`, className: 'pk-x-queue' },
+            h('summary', null, `查看待播 ${queueSize} 首 · NAS 运行队列，不是保存列表`),
+            h('ol', null, upcoming.map((item, index) => h('li', { key: `${index}:${item.path}` }, item.name.replace(/\.[^./]+$/, '')))),
+            queueSize > upcoming.length ? h('p', { className: 'pk-muted' }, `另有 ${queueSize - upcoming.length} 首未显示`) : null) : null,
+          h('div', { className: 'pk-x-vol' },
+            xsvg(['M4 10v4h3l5 4V6l-5 4z', 'M15.5 9a4.5 4.5 0 0 1 0 6', 'M18 6.5a8 8 0 0 1 0 11']),
+            h('input', { type: 'range', min: 0, max: 100, step: 1, value: volume, 'aria-label': '音量', onChange: e => setVolume(Number(e.target.value)), onPointerUp: commitVolume, onKeyUp: commitKey }),
+            h('span', { className: 'pk-x-vol-val' }, volume))));
+    }
+    function Segments() {
+      const items = [['playlist', '列表', collection.playlist.length], ['search', '曲库', 0], ['favorites', '喜欢', 0], ['playlists', '歌单', lists.length], ['automation', '定时', rules.length]];
+      return h('nav', { className: 'pk-x-seg', 'aria-label': '播放内容' }, items.map(([id, label, count]) => h('button', { key: id, type: 'button', 'aria-pressed': libraryTab === id, onClick: () => switchLibraryTab(id) }, label, count ? h('b', null, count) : null)));
+    }
+    // Peek at the other speakers without switching; one tap to change device.
+    function OtherDevices() {
+      const others = profiles.filter(p => p.id !== selected);
+      if (!others.length) return null;
+      return h(React.Fragment, null, others.map(p => {
+        const playing = p.currentSong ? p.currentSong.replace(/\.[^./]+$/, '') : '';
+        const state = !p.online ? '服务已暂停' : !p.speakerConnected ? '等待音箱连接' : playing ? `正在播放 ${playing}` : '空闲';
+        return h('div', { key: p.id, className: 'pk-x-other' },
+          h('span', { className: 'pk-x-dot' + deviceDot(p), 'aria-hidden': 'true' }),
+          h('div', { className: 'pk-grow pk-wrap' }, h('b', null, p.name), h('small', null, `${state} · 音量 ${p.volume ?? '—'}${p.localVoice?.streaming ? ' · 监听中' : ''}`)),
+          h('div', { className: 'pk-actions' }, button('切换', () => changeSpeaker(p.id), action.busy)));
+      }));
+    }
+    function servicePanel() {
+      if (loading) return h('section', { className: 'pk-panel pk-x-serv' }, h('p', { role: 'status' }, '正在读取本地音箱配置…'));
+      if (!profiles.length) return h('section', { className: 'pk-panel' }, h('p', null, '尚无音箱配置。请先完成私人数据迁移；本页不会自动创建设备或启动服务。'));
+      const running = profile?.workerState === 'running';
+      return h('section', { className: 'pk-panel pk-x-serv', 'aria-label': '服务' },
+        h('span', { role: 'status' }, `服务：${online ? '在线' : running ? '启动中或异常' : '已停止'} · 音箱：${connected ? '已连接' : '未连接'}`),
+        profile && serviceNote ? h('p', { className: 'pk-wrap pk-muted', role: 'status' }, `${profile.name}：${serviceNote}`) : null,
         h('div', { className: 'pk-actions' },
-          button(refreshing ? '正在刷新曲库…' : '刷新曲库', refreshLibrary, disabled || !online || refreshing),
-          button('音箱配置', () => { if (!profile) return; const draft = { name: profile.name, baseUrl: profile.baseUrl, maxResults: profile.maxResults, refreshInterval: profile.refreshInterval }; for (const key of ['musicDirs', 'playKeywords', 'stopKeywords', 'refreshKeywords', 'randomKeywords']) draft[key] = (profile[key] || []).join('\n'); setConfigDraft(draft); }, disabled)));
+          button('刷新状态和数据', () => perform(refresh, '状态已刷新'), action.busy),
+          running
+            ? button('停止音箱服务', () => { if (confirm('停止服务会断开音箱连接，停用语音监听和自动规则，并中断音乐流。缓存声音不保证立即停止。继续？')) perform(async () => { await call(P('worker/stop')); await readback(() => loadProfiles(), '音箱服务已停止'); }, '音箱服务已停止'); }, disabled, 'pk-danger')
+            : button('启动音箱服务', () => { if (confirm('启动服务会恢复已启用的语音监听和播放规则，可能产生声音。确认旧服务已停止、仅在可信局域网使用？')) perform(async () => { await call(P('worker/start')); await readback(() => loadProfiles(), '已请求启动'); }, '已请求启动，请等待音箱连接'); }, disabled, 'pk-primary')),
+        profile && !running ? h('p', { className: 'pk-muted pk-wrap' }, '服务负责连接音箱、语音监听与自动规则。只想结束音乐，请用页面上的“停止”，不要停止服务。') : null);
+    }
+    // Everything administrative about this one speaker lives in one bottom sheet.
+    function SettingsSheet({ onClose }) {
+      const ref = React.useRef(null);
+      React.useEffect(() => { const dialog = ref.current, previous = document.activeElement; dialog.showModal(); return () => { dialog.close(); previous?.focus?.(); }; }, []);
+      return h('dialog', { ref, className: 'pk-x-sheet', 'aria-label': `音箱设置 · ${profile?.name || ''}`,
+        onCancel: event => { event.preventDefault(); onClose(); },
+        onClick: event => { if (event.clientY < ref.current.getBoundingClientRect().top) onClose(); } },
+        h('div', { className: 'pk-x-sheet-handle' }),
+        h('div', { className: 'pk-x-sheet-head' }, h('h2', null, `音箱设置 · ${profile?.name || ''}`), button('完成', onClose, action.busy)),
+        h('h3', null, '服务'),
+        servicePanel(),
+        h('h3', null, '本地语音监听'),
+        localVoicePanel(),
+        profile?.localVoice ? h(React.Fragment, null, h('h3', null, '记录与统计'), h('section', { className: 'pk-panel' }, h(RecognitionHistory, { key: selected, online, load: () => read(P('local-voice', selected)) }), h(WakeActivityPanel, { key: `stats:${selected}`, online, load: day => call(P('local-voice', selected), { activityDay: day }) }))) : null,
+        h('h3', null, '曲库与服务'),
+        h('section', { className: 'pk-panel' }, h('div', { className: 'pk-actions' }, button('音箱配置', () => { onClose(); openConfig(); }, disabled), button(refreshing ? '正在刷新曲库…' : '刷新曲库', refreshLibrary, disabled || !online || refreshing))));
     }
     function localVoicePanel() {
       const voice = profile?.localVoice;
@@ -613,13 +698,15 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
               rules.length > 0 && button('清空时段', () => setScheduleDraft([]), disabled || !online, 'pk-danger')))));
     }
     function playlistPanel() {
-      return h('section', { className: 'pk-panel' },
-        h('div', { className: 'pk-list-head' }, h('h2', null, '播放列表'), h('span', { className: 'pk-muted' }, `${collection.playlist.length} 首`)),
-        h('div', { className: 'pk-actions' },
-          button('从第一首播放', () => playAndRefresh('playlist/play', { mode: playMode }, '播放请求已发送'), unavailable || !collection.playlist.length),
-          button('清空', () => { if (confirm('清空播放列表？喜欢和音乐文件不受影响。')) perform(async () => { await call(P('playlist'), { mode: 'replace', songs: [] }); await readback(() => loadCollection(), '列表或历史已更新'); }, '播放列表已清空'); }, disabled || !collection.playlist.length, 'pk-danger')),
-        h('p', { className: 'pk-muted' }, '点某首从该曲开始；列表循环会回到第一首，单曲循环重播当前曲。'),
-        !collectionReady ? h('p', { className: 'pk-muted', role: 'status' }, '列表加载中…') : tracks(collection.playlist, 'playlist'));
+      return h(React.Fragment, null,
+        h('div', { className: 'pk-x-listhead' },
+          h('span', { className: 'pk-muted' }, `保存列表 · ${collection.playlist.length} 首 · 点一首从该曲开始播`),
+          h('div', { className: 'pk-actions' },
+            button('从第一首播放', () => playAndRefresh('playlist/play', { mode: playMode }, '播放请求已发送'), unavailable || !collection.playlist.length),
+            button('清空', () => { if (confirm('清空播放列表？喜欢和音乐文件不受影响。')) perform(async () => { await call(P('playlist'), { mode: 'replace', songs: [] }); await readback(() => loadCollection(), '播放列表已清空'); }, '播放列表已清空'); }, disabled || !collection.playlist.length, 'pk-danger'))),
+        !collectionReady ? h('p', { className: 'pk-muted', role: 'status' }, '列表加载中…')
+          : collection.playlist.length ? h('div', { className: 'pk-x-tracks' }, tracks(collection.playlist, 'playlist'))
+          : h('p', { className: 'pk-muted' }, '播放列表是空的。到「曲库」搜索后加入，或从「歌单」播放。'));
     }
     async function connectFnos() {
       let popup; try { popup = window.open('about:blank', '_blank'); if(popup)popup.opener=null; } catch {}
@@ -653,7 +740,7 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
           collection.favoritesError && h('p', {className:'pk-muted',role:'status'}, collection.favoritesError),
           collectionReady && favoritesReady && h('p',{className:'pk-muted'}, `飞牛收藏共 ${collection.favoritesTotal ?? collection.favorites.length} 首，本音箱曲库中可播放 ${collection.favorites.length} 首；库外、无权限或多曲目CUE不会加入播放。`),
           h('div', { className: 'pk-actions' }, button('从第一首播放', () => playAndRefresh('favorites/play', { mode: playMode }, '播放请求已发送'), unavailable || !favoritesReady || !collection.favorites.length), button('刷新喜欢列表',()=>perform(loadCollection,'喜欢列表已刷新'),disabled)),
-          !collectionReady ? h('p', { className: 'pk-muted', role: 'status' }, '正在读取此音箱可播放的飞牛喜欢列表…') : favoritesReady ? tracks(collection.favorites, 'favorites') : h('p',{className:'pk-muted'},'连接成功后将在这里显示飞牛音乐的喜欢列表。')));
+          !collectionReady ? h('p', { className: 'pk-muted', role: 'status' }, '正在读取此音箱可播放的飞牛喜欢列表…') : favoritesReady ? (collection.favorites.length ? h('div', { className: 'pk-x-tracks' }, tracks(collection.favorites, 'favorites')) : h('p',{className:'pk-muted'},'飞牛喜欢里还没有本音箱曲库能播的歌。')) : h('p',{className:'pk-muted'},'连接成功后将在这里显示飞牛音乐的喜欢列表。')));
     }
     function searchPanel() {
       return h('section', { className: 'pk-panel' },
@@ -662,12 +749,15 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
         searched && h('div', { className: 'pk-search-result-head' },
           h('span', { className: 'pk-muted', role: 'status' }, hits.length ? `找到 ${hits.length} 首` : '没有找到匹配的歌曲'),
           !!hits.length && button('全部加入列表', () => perform(async () => { await call(P('playlist'), { songs: hits }); await readback(() => loadCollection(), '列表或历史已更新'); }, '搜索结果已加入列表'), disabled)),
-        (!searched || hits.length) && tracks(hits, 'search'));
+        (!searched || hits.length) && hits.length ? h('div', { className: 'pk-x-tracks' }, tracks(hits, 'search')) : null);
     }
     function playbackView() {
+      if (!selected) return loading ? null : h('p', { className: 'pk-muted' }, '尚无音箱配置。请先完成私人数据迁移；本页不会自动创建设备或启动服务。');
       return h(React.Fragment, null,
-        h('nav', { className: 'pk-tabs pk-library-tabs', 'aria-label': '播放内容' }, [['playlist', '播放台'], ['search', '曲库搜索'], ['favorites', '我喜欢'], ['playlists', '歌单'], ['automation', '定时播放']].map(([id, label]) => h('button', { type: 'button', key: id, 'aria-pressed': libraryTab === id, onClick: () => switchLibraryTab(id) }, label))),
-        libraryTab === 'playlist' ? h(React.Fragment, null, playerPanel(), localVoicePanel(), profile?.localVoice ? h('section', { className: 'pk-panel' }, h(RecognitionHistory, { key: selected, online, load: () => read(P('local-voice', selected)) }), h(WakeActivityPanel, { key: `stats:${selected}`, online, load: day => call(P('local-voice', selected), { activityDay: day }) })) : null, playlistPanel()) : libraryTab === 'search' ? searchPanel() : libraryTab === 'favorites' ? favoritesPanel() : libraryTab === 'playlists' ? playlistsPanel() : automationPanel());
+        h(NowPlaying, { key: `now:${selected}`, mini: libraryTab !== 'playlist' }),
+        h(Segments),
+        libraryTab === 'playlist' ? playlistPanel() : libraryTab === 'search' ? searchPanel() : libraryTab === 'favorites' ? favoritesPanel() : libraryTab === 'playlists' ? playlistsPanel() : automationPanel(),
+        h(OtherDevices, { key: `others:${selected}` }));
     }
     async function sendText(value, sendMode, clear = false, sendSilent = silent) {
       const id = selected;
@@ -698,18 +788,9 @@ function createXiaoaiView(React, { h, useApi, useAction, Status, button, field, 
         h('div', { className: 'pk-xiaoai-status-bar' },
           h('div', { className: 'pk-xiaoai-status-body' }, h(Status, { state: action })),
           statusActive && h('button', { type: 'button', className: 'pk-xiaoai-dismiss', 'aria-label': '关闭提示', onClick: action.clear, disabled: action.busy }, '×'))),
-      h('section', { className: 'pk-panel pk-xiaoai-service', 'aria-label': '音箱与服务' }, loading ? h('p', { role: 'status' }, '正在读取本地音箱配置…') : !profiles.length ? h('p', null, '尚无音箱配置。请先完成私人数据迁移；本页不会自动创建设备或启动服务。') : select('所选音箱', selected, changeSpeaker, profiles.map(p => [p.id, `${p.name} · ${p.speakerConnected ? '已连接' : p.online ? '等待音箱连接' : p.workerState === 'running' ? '启动中/异常' : '已暂停'}`])),
-        profile && serviceNote && h('p', { className: 'pk-wrap pk-muted', role: 'status' }, `${profile.name}：${serviceNote}`),
-        profile && profile.workerState !== 'running' && h('p', { className: 'pk-muted pk-wrap' }, '服务已暂停。启动会启用语音监听和已保存的规则；请确认旧 Allinone 已停止且只在可信局域网使用。'),
-        refreshing && h('p', { className: 'pk-muted', role: 'status' }, '正在刷新曲库，可继续操作。'),
-        h('div', { className: 'pk-actions' }, button('刷新状态和数据', () => perform(refresh, '状态已刷新'), action.busy),
-          h('button', { type: 'button', 'aria-expanded': serviceOpen, 'aria-controls': servicePanelId, disabled, onClick: () => setServiceOpen(value => !value) }, serviceOpen ? '收起服务管理 ▴' : '服务管理 ▾')),
-        serviceOpen && profile && h('div', { id: servicePanelId, className: 'pk-xiaoai-service-body', role: 'region', 'aria-label': '服务管理' },
-          h('p', { role: 'status' }, `服务：${online ? '在线' : profile.workerState === 'running' ? '启动中或异常' : '已停止'} · 音箱：${connected ? '已连接' : '未连接'}`),
-          h('p', { className: 'pk-muted' }, '服务负责连接音箱、语音监听与自动规则。只想结束音乐，请用播放台的“停止播放”，不要停止服务。'),
-          h('div', { className: 'pk-actions' },
-            button('启动音箱服务', () => { if (confirm('启动服务会恢复已启用的语音监听和播放规则，可能产生声音。确认旧服务已停止、仅在可信局域网使用？')) perform(async () => { await call(P('worker/start')); await readback(() => loadProfiles(), '已请求启动'); }, '已请求启动，请等待音箱连接'); }, disabled || profile.workerState === 'running'),
-            button('停止音箱服务', () => { if (confirm('停止服务会断开音箱连接，停用语音监听和自动规则，并中断音乐流。缓存声音不保证立即停止。继续？')) perform(async () => { await call(P('worker/stop')); await readback(() => loadProfiles(), '服务已停止'); }, '音箱服务已停止'); }, disabled || profile.workerState !== 'running', 'pk-danger')))),
-      selected && (tab === 'playback' ? playbackView() : assistantPanel()), configuration());
+      h(DeviceRow),
+      tab === 'playback' ? playbackView() : selected ? assistantPanel() : null,
+      settingsOpen && profile ? h(SettingsSheet, { onClose: () => setSettingsOpen(false) }) : null,
+      configuration());
   };
 }

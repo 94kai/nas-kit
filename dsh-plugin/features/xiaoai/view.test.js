@@ -18,8 +18,8 @@ test('silent UI covers quick controls and replays the saved flag explicitly', ()
 
 test('single playlist exposes playback modes and removes the run queue controls', () => {
   assert.match(source, /\[\['sequence', '顺序播放'\], \['loop-all', '列表循环'\], \['loop-one', '单曲循环'\], \['shuffle', '随机播放'\]\]/);
-  assert.match(source, /点某首从该曲开始；列表循环会回到第一首/);
-  assert.match(source, /h\('h2', null, '播放列表'\)/);
+  assert.match(source, /点一首从该曲开始播/);
+  assert.match(source, /className: 'pk-x-listhead'/);
   assert.match(source, /className: `pk-track\$\{current \? ' is-current' : ''\}`/);
   assert.match(source, /playAndRefresh\('search\/play', \{ keyword: searchedKeyword, path: song\.path, mode: playMode \}/);
   assert.match(source, /playAndRefresh\('favorites\/play', \{ path: song\.path, mode: playMode \}/);
@@ -28,13 +28,13 @@ test('single playlist exposes playback modes and removes the run queue controls'
 
 
 test('volume applies on slider release without a separate apply button', () => {
-  assert.match(source, /onPointerUp: commit, onKeyUp: commitKey/);
+  assert.match(source, /onPointerUp: commitVolume, onKeyUp: commitKey/);
   assert.match(source, /onCommit\(value\)/);
   assert.doesNotMatch(source, /应用音量/);
 });
 
 test('hide stop control when idle and use three-second marquee', () => {
-  assert.match(source, /currentTitle \? h\('div', \{ className: 'pk-actions' \},\s*button\('停止播放'/);
+  assert.match(source, /currentTitle \? h\('button', \{ type: 'button', className: 'pk-x-stop'/);
   assert.match(mediaStyles, /animation:pk-marquee 3s linear infinite alternate/);
   assert.doesNotMatch(mediaStyles, /animation:pk-marquee 9s/);
 });

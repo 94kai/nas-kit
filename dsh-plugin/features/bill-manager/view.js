@@ -19,7 +19,7 @@ function createBillManagerView(React,{h,useApi,useTask,button,field,empty,Status
     function close(){if(!task.busy&&window.confirm('放弃本次未保存的规则修改？'))setEditing(null);}
     return h('div',{className:'pk-records-page pk-compact-content'},
       h('fieldset',{className:'pk-u-fieldset pk-compact-main',disabled:task.busy},
-        h('div',{className:'pk-compact-toolbar'},button('首页',home),button('会话',chat),
+        h('div',{className:'pk-compact-toolbar'},
           h('select',{'aria-label':'账单来源',value:tab,onChange:e=>setTab(e.target.value)},Object.entries({bills:'微信',alipay:'支付宝',cmb:'招商银行'}).map(([id,label])=>h('option',{key:id,value:id},label+' · '+(previews[id]?.rows.length||0)))),
           data&&Object.values(previews).some(p=>p.rows?.length)?downloadLink('bill-manager',{},'导出全部'):h('button',{type:'button',disabled:true},'导出全部'),
           h('div',{className:'pk-compact-more',ref:menuRef},h('button',{ref:moreRef,type:'button','aria-expanded':menu,'aria-controls':'pk-compact-more-actions',onClick:()=>setMenu(!menu)},'更多'),menu&&h('div',{id:'pk-compact-more-actions',className:'pk-compact-menu'},
