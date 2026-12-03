@@ -96,7 +96,7 @@ function kitTrackLastPanel(ctx) {
   return () => { unsubscribe?.(); stopHistory?.(); };
 }
 
-const KIT_NAV_CSS = `.kit-nav{display:inline-flex;align-items:center;min-width:0;margin-left:auto;border:1px solid color-mix(in srgb,var(--dsw-alias-label-primary) 10%,transparent);border-radius:11px;background:var(--dsw-alias-bg-base)}.kit-nav .kit-nav-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 13px;border:0;border-radius:10px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;font-weight:600;line-height:1;white-space:nowrap;cursor:pointer;transition:background-color .15s}.kit-nav .kit-nav-btn:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 5%,transparent)}.kit-nav .kit-nav-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}.kit-nav .kit-nav-btn svg{width:15px;height:15px;flex:none;opacity:.82}.kit-nav-compact{justify-content:flex-end}@media(max-width:640px){.kit-nav{width:auto;justify-content:flex-end}.kit-nav .kit-nav-btn{min-height:38px;padding:0 12px}}@media(prefers-reduced-motion:reduce){.kit-nav .kit-nav-btn{transition:none}}`;
+const KIT_NAV_CSS = `.kit-nav{display:inline-flex;align-items:center;min-width:0;margin-left:auto;border:1px solid color-mix(in srgb,var(--dsw-alias-label-primary) 10%,transparent);border-radius:11px;background:var(--dsw-alias-bg-base)}.kit-nav .kit-nav-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 13px;border:0;border-radius:10px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;font-weight:600;line-height:1;white-space:nowrap;cursor:pointer;transition:background-color .15s}.kit-nav .kit-nav-btn+.kit-nav-btn{box-shadow:inset 1px 0 0 color-mix(in srgb,var(--dsw-alias-label-primary) 9%,transparent)}.kit-nav .kit-nav-btn:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 5%,transparent)}.kit-nav .kit-nav-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}.kit-nav .kit-nav-btn svg{width:15px;height:15px;flex:none;opacity:.82}.kit-nav-icons{gap:2px;padding:3px;border-color:color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent);border-radius:13px;background:color-mix(in srgb,var(--dsw-alias-bg-base) 86%,transparent);box-shadow:0 1px 2px #00000008}.kit-nav .kit-nav-icon{display:grid;place-items:center;width:38px;height:38px;min-height:38px;padding:0;border:0;border-radius:9px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background-color .15s,color .15s}.kit-nav .kit-nav-icon:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.kit-nav .kit-nav-icon:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-1px}.kit-nav .kit-nav-icon svg{width:18px;height:18px}.kit-nav-compact{justify-content:flex-end}@media(max-width:640px){.kit-nav{width:auto;justify-content:flex-end}.kit-nav .kit-nav-btn{min-height:38px;padding:0 12px}.kit-nav .kit-nav-icon{width:40px;height:40px;min-height:40px}}@media(prefers-reduced-motion:reduce){.kit-nav .kit-nav-btn{transition:none}}`;
 
 function KitChatIcon() {
   return h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
@@ -104,7 +104,24 @@ function KitChatIcon() {
     h('path', { d: 'M8 8h8M8 11h5' }));
 }
 
+function KitHomeIcon() {
+  return h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+    h('path', { d: 'M4 11.5 12 4l8 7.5' }),
+    h('path', { d: 'M6.5 10v9h11v-9M10 19v-5h4v5' }));
+}
+
 function KitNavActions({ chat, compact = false }) {
+  const standalone = typeof window !== 'undefined'
+    && window.__pkStandalone === true
+    && typeof window.__pkStandaloneHome === 'function';
+  if (standalone) {
+    const showHome = window.__pkStandalonePanel !== 'pocket-kit.home';
+    return h(React.Fragment, null,
+      h('style', null, KIT_NAV_CSS),
+      h('div', { className: 'kit-nav kit-nav-icons' + (compact ? ' kit-nav-compact' : ''), role: 'group', 'aria-label': '页面导航' },
+        showHome && h('button', { type: 'button', className: 'kit-nav-icon', onClick: () => window.__pkStandaloneHome(), 'aria-label': '返回工具箱', title: '返回工具箱' }, h(KitHomeIcon)),
+        h('button', { type: 'button', className: 'kit-nav-icon', onClick: chat, 'aria-label': '返回会话', title: '返回会话' }, h(KitChatIcon))));
+  }
   return h(React.Fragment, null,
     h('style', null, KIT_NAV_CSS),
     h('div', { className: 'kit-nav' + (compact ? ' kit-nav-compact' : ''), role: 'group', 'aria-label': '页面导航' },

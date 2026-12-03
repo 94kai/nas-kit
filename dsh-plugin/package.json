@@ -33,7 +33,8 @@
     "./beijing-pass/icon": "./features/beijing-pass/icon.svg",
     "./bill-manager": "./features/bill-manager/host.mjs",
     "./bill-manager/locale/*.json": "./features/bill-manager/locale/*.json",
-    "./bill-manager/icon": "./features/bill-manager/icon.svg"
+    "./bill-manager/icon": "./features/bill-manager/icon.svg",
+    "./standalone": "./features/standalone/host.mjs"
   },
   "files": [
     "index.js",
@@ -75,6 +76,8 @@
     "features/beijing-pass/locale/*.json",
     "features/beijing-pass/icon.svg",
     "features/bill-manager/*.mjs",
+    "features/standalone/host.mjs",
+    "dist/standalone/*",
     "features/bill-manager/skill/SKILL.md",
     "features/bill-manager/locale/*.json",
     "features/bill-manager/icon.svg",
@@ -83,7 +86,7 @@
     "features/terminal-touch-keys/sidebar-bridge.mjs"
   ],
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node scripts/build.mjs && node scripts/build-standalone.mjs",
     "check": "node scripts/check.mjs",
     "test": "node --test features/*/*.test.js tests/*.test.js",
     "verify": "npm run build && npm run check && npm test"
@@ -107,8 +110,13 @@
     }
   },
   "dependencies": {
+    "pdfjs-dist": "^5.4.149",
     "qrcode": "^1.5.4",
-    "xlsx": "^0.18.5",
-    "pdfjs-dist": "^5.4.149"
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

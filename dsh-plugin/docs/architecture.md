@@ -74,3 +74,12 @@ terminal-touch-keys工厂和viewport辅助逻辑纳入根构建，与已有六�
 ## 1.8.0 移除文件管理
 
 按用户要求删除文件管理：`features/file-manager/` 移出仓库，根 `package.json` 去掉对应导出与打包条目，`cordis.patch.yml` 删除 `pocket-kit-file-manager`，Host 条目降为九个；utilities 工厂只保留进京证、健康、记账单三个视图，首页去掉文件卡片，Agent 工具 `pocket_file_manager` 不再注册。`.local/data/file-manager/` 与用户文件均保留，不再有入口读取。详见[移除记录](features/file-manager.md)。
+
+## 独立入口 /toolbox（迷你壳）
+
+`/toolbox/` 是同源独立页面载体，不替代 DSH 内的 `?toolbox=1`。它只加载 React 运行时、现有 `dist/client.js` 和 `features/standalone/shell.js` 迷你运行时，不加载 DSH 的 104 个客户端插件；数据继续走同一套 `/api/...` 和 DSH Cookie。
+
+- Host 条目 `pocket-kit-standalone` 注册 `prefix /toolbox`，鉴权 `required`，只返回白名单静态文件；不修改 DSH 安装目录、业务 Host、客户端载体或 profile。
+- 迷你运行时只实现 bundle 实际使用的 `ctx.slots/layout/locale/effect`；终端卡片被拦截并指向完整 DSH，右侧栏预览和独立插件不包含。
+- 构建由 `scripts/build-standalone.mjs` 生成 React 运行时与 `dist/standalone/*`；`npm run build` 同时构建客户端 bundle 和迷你壳。
+- 入口按 DSH 根路径部署；子路径部署需要同步调整路由前缀、资源前缀和 `<base>`。详见[独立入口文档](standalone.md)。

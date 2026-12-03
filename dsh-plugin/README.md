@@ -7,6 +7,8 @@
 
 从左侧栏底部「工具箱」进入，集中展示全部个人工具和现有快捷链接。旧工具箱弹出菜单及会话上方的个人工具入口已移除；工具页面保留，各页可返回工具箱。详情见[工具箱文档](docs/features/home.md)。
 
+也可以直接打开 `/toolbox/` 使用同源迷你壳：它只加载现有客户端 bundle，不等 DSH 的整棵客户端插件树；DSH 内的 `?toolbox=1`、顶部按钮和 Android 入口保持不变。边界与验证见[独立入口文档](docs/standalone.md)。
+
 ## 现有功能
 
 - **进京证**：状态查询、手动办理、监控和飞书群机器人提醒；设置方法见[进京证文档](docs/features/beijing-pass.md)。
@@ -24,7 +26,7 @@
 
 - **旁边记**：已抽成独立插件 `@local/aside-note`（2.0.0 起不在工具箱内），见 [plugins/aside-note](plugins/aside-note/README.md)；数据仍是 `.local/data/aside-note/notes.json`，无需迁移。
 
-一个客户端载体、八个 Host 条目。音乐和小爱从工具箱进入，也可在页面顶部互相切换。后端条目可以单独启停，但不提供进程级隔离；关闭某后端不会自动隐藏相应界面。
+一个客户端载体、八个业务 Host，另有 `/toolbox` 独立入口 Host。音乐和小爱从工具箱进入，也可在页面顶部互相切换。后端条目可以单独启停，但不提供进程级隔离；关闭某后端不会自动隐藏相应界面。
 
 小爱服务在用户确认局域网风险后可自动启动；监听、回声消除与静音门控按设备独立设置。设备端程序、NAS 模型、控制链路和排查步骤见[小爱音箱交接手册](docs/features/xiaoai-runbook.md)。
 
@@ -44,10 +46,10 @@
 
 ## 开发
 
-需要支持内置 `node:test`、Fetch 和 ESM 的现代 Node.js（本环境验证版本见迁移记录）。无第三方构建依赖、无需安装脚本；运行时 `qrcode` 用于网易云二维码，`xlsx`/`pdfjs-dist` 用于健康与账单；健康需要支持node:sqlite的Node版本（至少22.13），原生终端使用DSH自带能力；用户可自行在shell中使用tmux。全新检出先执行 `npm ci --ignore-scripts`。音乐标签依赖系统 FFmpeg/ffprobe，小爱依赖 Python 3.10+；不会自动安装系统工具或启动设备服务。
+需要支持内置 `node:test`、Fetch 和 ESM 的现代 Node.js（本环境验证版本见迁移记录）。构建使用 devDependencies 中的 esbuild、react、react-dom 生成 `/toolbox` 的 React 运行时；运行时 `qrcode` 用于网易云二维码，`xlsx`/`pdfjs-dist` 用于健康与账单；健康需要支持node:sqlite的Node版本（至少22.13），原生终端使用DSH自带能力；用户可自行在shell中使用tmux。全新检出先执行 `npm ci`（esbuild 需要平台二进制）。音乐标签依赖系统 FFmpeg/ffprobe，小爱依赖 Python 3.10+；不会自动安装系统工具或启动设备服务。
 
 ```sh
-npm run build   # 明确列出的功能源代码 → dist/client.js
+npm run build   # 功能源代码 → dist/client.js，并生成 dist/standalone/*
 npm run check   # 语法和导出资源检查
 npm test        # 功能测试与合并注册测试；首次先 build
 npm run verify # 完整执行以上步骤

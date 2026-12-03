@@ -28,6 +28,7 @@
 ## 按需阅读索引
 
 - [架构与兼容边界](docs/architecture.md)：目录、客户端载体、Host 条目、稳定 API / 面板 ID。
+- [独立入口 /toolbox](docs/standalone.md)：同源迷你壳，复用 `dist/client.js`；不替代 DSH 内入口。
 - [开发与新增功能](docs/development.md)：实现流程、文档更新、构建验证及迁移待办。
 - [安全与隐私](docs/security-privacy.md)：私人文件、凭据、打包、存储与日志；接触数据前必读。
 - [移动端规范](docs/mobile.md)：手机主用的布局、触控、键盘与验收要求；修改 UI 前必读。
