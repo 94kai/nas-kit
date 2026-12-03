@@ -1,0 +1,1 @@
+0 20 * * 1 /usr/bin/python3 /home/xuekai/project/nas-kit/local/bin/backup_baidu_notify.py >> "/home/xuekai/project/nas-kit/local/cron/.local/log/cron.log" 2>&1
