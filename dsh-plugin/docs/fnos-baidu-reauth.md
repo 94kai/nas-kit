@@ -25,11 +25,19 @@
 - **本机（10.37.64.x）到不了百度**：DNS 把 `openapi.baidu.com`、`pan.baidu.com`、`www.baidu.com` 全解析到 ULA `fdbd:dc01:16::90`，v4/v6 均超时。本机 DSH 的浏览器打不开授权页（已实测 `ERR_CONNECTION_TIMED_OUT`）。
 - **NAS 到百度全通**（v4/v6 均 200）。所以浏览器自动化必须在 **NAS 上的 DSH**（`dsh.xuekai.top:8888`，profile `web`，已装 `@restregular/dsh-visual-browser`）里跑；飞书通知直接用 NAS 的 `~/.feishu-webhook`。
 
-## 定时任务（建在 NAS DSH）
+## 怎么跑：CDP 遥控 NAS 上的无头 Chrome（零 NAS token）
 
-- 每周一 12:20（Asia/Shanghai）：`DTSTART;TZID=Asia/Shanghai:20261207T122000` + `RRULE:FREQ=WEEKLY;BYDAY=MO;BYHOUR=12;BYMINUTE=20`。备份 16:00 跑、周报 20:00 发，顺序正好。
-- 每次流程：打开 fnOS 备份页 → 看卡片是否仍有「第三方授权信息失效 / 重新授权」→ 没有就发飞书「授权正常」结束；有则走上面的授权路径 → 百度需要登录时发飞书叫人，并轮询页面等待（给足时间）→ 成功或失败都发飞书。
-- 建议 `target=this_session`：同一工作区复用浏览器 profile，百度登录态能跨周保留；换新会话则每次都可能要重新登录百度。
+不在 NAS 的 DSH 里开会话。本机 DSH 用 `nas.sh` 在 NAS 上跑 `dsh-plugin/scripts/fnos-reauth-cdp.mjs`（零依赖，Node ≥ 22 自带 WebSocket/fetch），它通过 CDP 遥控 NAS 上一个独立 profile 的无头 Chrome：
+
+- Chrome：`~/tools/visual-browser-chrome/opt/google/chrome/chrome`（与 DSH 浏览器插件同一个二进制，profile 独立：`~/.local/share/fnos-reauth/chrome-profile`，飞牛「保持登录」与百度登录态都留在里面）。监听 `127.0.0.1:9333`，仅 NAS 本机；脚本首次调用自动拉起。
+- 飞牛凭据：`~/.local/share/fnos-reauth/config.json`（0600，`{"user","pass"}`），只在会话过期落到登录页时用。
+- 子命令：`check`（只检测，取消退出）；`reauth [--notify]`（检测 → 失效才授权 → 要扫码就截图到 `/tmp/fnos-reauth-qr-*.png` 并飞书叫人、最多等 15 分钟 → 点确认 → 成败都飞书）；另有 nav/text/find/clicktext/fill/shot/eval 等单步指令供排障。
+- **检测依据**：编辑器「备份目的地位置」显示「第三方授权信息失效」= 失效；显示账号名与容量 = 正常。卡片上的「重新授权」不能用——它反映上一次运行的错误码，要等下次备份成功才消失。
+
+## 定时任务（建在本机 DSH）
+
+- 「巡检百度网盘备份授权」（`schedule-3206abe6`）：每周一 12:20，`DTSTART;TZID=Asia/Shanghai:20261207T122000` + `RRULE:FREQ=WEEKLY;BYDAY=MO;BYHOUR=12;BYMINUTE=20`，target=this_session；prompt 即执行 `reauth --notify` 并汇报，二维码出现时取回图片在会话里展示。
+- 顺序：12:20 巡检授权 → 16:00 飞牛备份 → 20:00 周报（工具箱定时任务 `backup-baidu-notify`）。
 
 ## 辅助信号
 
@@ -39,3 +47,10 @@
 ## 2026-12-03 探索记录
 
 本机浏览器登录 fnOS、进入备份、定位到真入口并点开百度标签，因本机网络被拒而止步；未完成授权，未创建定时任务。
+
+## 2026-12-03 验证记录
+
+- 本机浏览器：登录 fnOS → 备份 → 两处「重新授权」→ 新标签 openapi.baidu.com，因本机网络被拒止步。
+- NAS 无头 Chrome：同流程走通；百度扫码（人工）后目的地显示「音樂V純粹 1.27 TB / 2 TB」，`storages` 表旧授权行被替换（create_time 23:29:06），点「确认」。
+- `check` 与 `reauth --notify` 各跑一次通过，飞书已收到「授权正常」；定时任务已建。
+- 未验证：百度登录态能保留多久（过期时巡检会发飞书叫人扫码，二维码在本机 DSH 会话里）。
