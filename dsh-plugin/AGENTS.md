@@ -45,6 +45,7 @@
 - [实例配色（独立插件）](plugins/accent/README.md)：`@local/dsh-accent`，按实例在 index 注入 CSS 替换六个主题 token，并在输入卡左上角挂一枚设备名小标签；配置写在各自的 profile 补丁里。
 - [临时问答（独立插件）](plugins/quick-chat/README.md)：侧栏顶部新建与原生新建快捷键均指向可配置的固定工作区；工作区行的「＋」不变。
 - [DSH 账号登录与切换](docs/dsh-account-login.md)：远程域名登录报 `account: protocol` 的原因、SSH 隧道登录步骤、错误对照与 SSH 转发回滚。
+- [飞牛备份·百度网盘自动重新授权](docs/fnos-baidu-reauth.md)：授权入口在编辑器「备份目的地位置」而非卡片、前端触发链、本机到不了百度（必须在 NAS DSH 跑）、周一 12:20 定时任务设计。
 - [飞牛 DSH 网关清理记录](docs/features/fnos-gateway.md)：专用源码与构建产物已撤回；飞牛应用待管理员卸载，实际 DSH、工具箱和 Lucky 保留。
 - [五模块迁移记录](docs/utilities-migration.md)：数据核验、安装状态和功能差异。
 - [音乐与小爱迁移记录](docs/music-xiaoai-migration.md)：数据保留、兼容路径、设备默认暂停及验证边界。迁移归档；日常操作以接下来的交接手册为准。
