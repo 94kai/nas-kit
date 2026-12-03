@@ -1,9 +1,9 @@
 {
   "name": "@local/pocket-kit",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "type": "module",
-  "description": "随身工具箱：进京证、健康、终端、记账单、音乐与日常工具",
+  "description": "随身工具箱：进京证、健康、终端、记账单、定时任务、音乐与日常工具",
   "exports": {
     ".": "./index.js",
     "./client": "./dist/client.js",
@@ -34,6 +34,9 @@
     "./bill-manager": "./features/bill-manager/host.mjs",
     "./bill-manager/locale/*.json": "./features/bill-manager/locale/*.json",
     "./bill-manager/icon": "./features/bill-manager/icon.svg",
+    "./cron": "./features/cron/host.mjs",
+    "./cron/locale/*.json": "./features/cron/locale/*.json",
+    "./cron/icon": "./features/cron/icon.svg",
     "./standalone": "./features/standalone/host.mjs"
   },
   "files": [
@@ -81,6 +84,10 @@
     "features/bill-manager/skill/SKILL.md",
     "features/bill-manager/locale/*.json",
     "features/bill-manager/icon.svg",
+    "features/cron/*.mjs",
+    "features/cron/jobs/*.py",
+    "features/cron/locale/*.json",
+    "features/cron/icon.svg",
     "features/health/columns.json",
     "features/terminal-touch-keys/bridge.mjs",
     "features/terminal-touch-keys/sidebar-bridge.mjs"

@@ -75,6 +75,10 @@ terminal-touch-keys工厂和viewport辅助逻辑纳入根构建，与已有六�
 
 按用户要求删除文件管理：`features/file-manager/` 移出仓库，根 `package.json` 去掉对应导出与打包条目，`cordis.patch.yml` 删除 `pocket-kit-file-manager`，Host 条目降为九个；utilities 工厂只保留进京证、健康、记账单三个视图，首页去掉文件卡片，Agent 工具 `pocket_file_manager` 不再注册。`.local/data/file-manager/` 与用户文件均保留，不再有入口读取。详见[移除记录](features/file-manager.md)。
 
+## 2.2.0 定时任务
+
+新增 utility 模块 `cron`：Host 子路径 `@local/pocket-kit/cron`、条目 `pocket-kit-cron`，共九个业务 Host 和一个客户端载体；utilities 工厂内联第四个视图 `features/cron/view.js`，首页卡片 `pocket-kit.cron`。任务以运行 DSH 的用户身份写入其 crontab，`.local/data/cron/jobs.json` 是唯一事实来源，整表覆盖前检查外来条目。Agent 只读。详见[定时任务](features/cron.md)。
+
 ## 独立入口 /toolbox（迷你壳）
 
 `/toolbox/` 是同源独立页面载体，不替代 DSH 内的 `?toolbox=1`。它只加载 React 运行时、现有 `dist/client.js` 和 `features/standalone/shell.js` 迷你运行时，不加载 DSH 的 104 个客户端插件；数据继续走同一套 `/api/...` 和 DSH Cookie。

@@ -29,3 +29,6 @@
     - id: pocket-kit-bill-manager
       name: '@local/pocket-kit/bill-manager'
       config: {}
+    - id: pocket-kit-cron
+      name: '@local/pocket-kit/cron'
+      config: {}

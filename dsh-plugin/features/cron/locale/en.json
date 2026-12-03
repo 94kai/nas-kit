@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Scheduled tasks",
+    "description": "Manage crontab jobs for the DSH user on the NAS"
+  }
+}
