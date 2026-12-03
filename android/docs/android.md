@@ -1,4 +1,4 @@
-# Android Agent 0.12.0
+# Android Agent 0.13.0
 
 装在手机上的 DSH 客户端：Android 8.0+（`minSdk 26`，`targetSdk 35`），包名 `top.fnaio.direct`，推荐更新 Android System WebView。它不是 DSH 插件，不修改 NAS 上的 DSH、Lucky 或其他服务，只按用户保存的 HTTP(S) 网址直连访问。
 
@@ -59,13 +59,24 @@
 
 Agent / 工具箱入口在 `onResume`、`onPause` 和切导航时，向当前网址对应的 DSH 各报一次前台/后台（`POST /api/done-notify/presence`，带该地址现有的 WebView Cookie，5 秒超时、失败不重试）。它只服务于「任务完成微信提醒」：DSH 侧据此判断任务是否在 App 前台发起、结束时是否已离开。没装对应插件时服务端返回 404，App 照常工作，两者不构成依赖；上报内容不含会话、页面或消息内容。
 
+## 截图提示（Agent 入口）
+
+系统截图后不用再去相册选图：Agent 入口里，20 秒内的新截图会在顶部弹出一张提示卡，点「添加到附件」即进入当前 DSH 会话输入框的附件区，随下一条消息一起发送。
+
+- **触发**：进入或切回 Agent 入口时查一次最近 20 秒的截图；停留在页面时监听相册新增。只认 `Screenshots` 目录下 png / jpeg / webp 的图片，按 MediaStore id 去重。
+- **提示卡**：顶部居中、独立于悬浮球，竖版缩略图 + 相对时间 + 「忽略」「添加到附件」；底边进度线 10 秒流尽自动收起，上滑可提前收起。跟随系统深色模式。
+- **添加**：点「添加到附件」才读取这张图并 `POST /api/shotdrop`（JSON，base64，≤ 15 MiB，带当前地址的 WebView Cookie，20 秒超时），DSH 侧由独立插件 `@local/shotdrop` 交给打开的页面放进输入框附件区，**不自动发送**。成功后卡片变绿色「已添加到附件区」并淡出；失败保留卡片可重试。
+- **已处理**：添加成功、点「忽略」或 10 秒超时的截图，本次运行内不再提示；离开页面时未处理的卡片收起，回到页面若仍在 20 秒内会再次提示。
+- **权限**：首次进入 Agent 入口申请一次照片读取权限（Android 13+ `READ_MEDIA_IMAGES`；Android 12 及以下 `READ_EXTERNAL_STORAGE`，限 12L）。拒绝或不授权时只是没有提示，其他功能照常。Android 14 只授权「部分照片」时可能读不到截图目录。
+- 仅在 App 进程存活、Agent 页面可见时工作；不复制图片到私有目录、不写日志、不记录地址与正文。DSH 侧没装 `@local/shotdrop` 时返回 404，卡片提示失败，可忽略。
+
 ## 安全边界
 
 - 关闭文件 URL 和内容 URL 直接访问、混合内容、第三方 Cookie、WebView 调试；没有 JavaScript 原生桥，`onReceivedSslError` 一律拒绝。
 - 信任系统 CA 与用户自己安装的根证书（`network_security_config.xml`），全量主机生效；非用户主动安装的证书不受影响。
 - 禁止 Android 备份，排除 Android 12+ 云备份和设备迁移。
 - Cookie、DOM Storage 保存在 App 私有 WebView 存储，与 Chrome 等系统浏览器不共享；不复制进 SharedPreferences、源码或日志。下载记录只保存文件元数据和用户选择的 document URI，不保存来源 URL、Cookie 或用于续传的凭据。
-- 不申请广泛存储、悬浮窗或麦克风权限；不记录请求 URL、Cookie、Authorization 或正文。
+- 除截图提示只读相册图片（`READ_MEDIA_IMAGES`；Android 12 及以下 `READ_EXTERNAL_STORAGE`，限 12L）外，不申请广泛存储、悬浮窗或麦克风权限；不记录请求 URL、Cookie、Authorization 或正文。
 
 ## 构建与安装
 
@@ -77,11 +88,11 @@ cd android && ./scripts/build-android.sh
 
 脚本随 Git 同步、不含任何密钥，用相对路径定位 `.local/`，自动查找 JDK 17 与 Android SDK，Linux / macOS 同一份：
 
-- `.local/debug.keystore` —— 与历史包一致的调试签名 key（store 密码 `android`、alias `androiddebugkey`、key 密码 `android`，可直接从 `~/.android/debug.keystore` 复制）。
+- `.local/debug.keystore` —— 与历史包一致的调试签名 key（store 密码 `android`、alias `androiddebugkey`、key 密码 `android`；证书 SHA-256 以 `78:2A:FA` 开头）。它是 `.local/` 里人工传递的文件，新机器从任何已有它的工作副本复制；本机 `~/.android/debug.keystore` 是每台机器各自生成的另一把，用它打的包无法覆盖安装。
 - JDK/SDK 优先读 `JAVA_HOME` / `ANDROID_HOME`，未设置时依次尝试常见安装路径，再回退到 PATH 里的 `javac`；`GRADLE_USER_HOME` 仅在 `.local/gradle-home` 已存在时指向它（供不允许写 `~/.gradle` 的沙箱），否则用系统默认。
 - 签名经 `-Pandroid.injected.signing.*` 注入，不写回 `~/.android`；构建与项目缓存位于 `.local/android-build/`、`.local/android-gradle-cache/`。
 
-默认输出 `.local/android-build/app/outputs/apk/debug/app-debug.apk`，脚本另存 `.local/agent-<版本>-<时间>-debug.apk`。0.12.0（versionCode 46）沿用相同 `applicationId` 与调试签名，可覆盖安装；**不要先卸载**，以保留 Cookie。正式发布需要长期签名，不能把密钥提交到 Git。
+默认输出 `.local/android-build/app/outputs/apk/debug/app-debug.apk`，脚本另存 `.local/agent-<版本>-<时间>-debug.apk`。0.13.0（versionCode 47）沿用相同 `applicationId` 与调试签名，可覆盖安装；**不要先卸载**，以保留 Cookie。正式发布需要长期签名，不能把密钥提交到 Git。
 
 ### 新机器：准备环境
 
@@ -98,7 +109,13 @@ export ANDROID_HOME=/你的/android-sdk
   :app:assembleDebug :app:lintDebug
 ```
 
-源码检查：`cd android && npm test`（Node 静态/VM 测试 + Java 访问策略与下载策略断言；没有 JDK 时 Java 部分跳过）。编译/Lint 通过不等于装机或真机 UI 验收。
+源码检查：`cd android && npm test`（Node 静态/VM 测试 + Java 访问策略与下载策略断言；需要 `JAVA_HOME` 指向 JDK 17，否则 Java 部分失败）。编译/Lint 通过不等于装机或真机 UI 验收。
+
+## 0.13.0 变更
+
+- 新增截图提示：Agent 入口检测 20 秒内的系统截图，顶部卡片「添加到附件」直接进入当前 DSH 会话输入框的附件区（需 DSH 侧安装独立插件 `@local/shotdrop`）。
+- 新增权限 `READ_MEDIA_IMAGES`（Android 13+）与 `READ_EXTERNAL_STORAGE`（限 Android 12L 及以下），仅用于读取截图；首次进入 Agent 入口申请一次。
+- 版本 0.13.0（versionCode 47），同一签名可覆盖升级。
 
 ## 0.12.0 变更
 
@@ -120,3 +137,4 @@ export ANDROID_HOME=/你的/android-sdk
 8. 下载真实 PDF/图片/Office 文件出现系统「另存为」，网页 blob/data 导出、中文文件名、取消保存、下载中退出/刷新、外站跳转阻止；下载管理中取消、移除记录不删真实文件，未完成任务显示中断。
 9. APK 首次授权/拒绝/取消、授权页进程重建、返回后继续安装、已授权直接调起安装、安装取消/签名冲突/损坏包、错误 MIME 和大写扩展名、浏览定位及回退。
 10. 聊天入口：地址设置与登录、断网重进显示本地记录、发送后退出再补收不重复、图片竖长截图完整显示、多选文件上传与 64 MiB 边界、旋转/杀进程后草稿表现；前后台切换时 DSH 侧「任务完成提醒」行为符合预期。
+11. 截图提示：首次进入 Agent 入口弹照片权限；系统截图后顶部出现卡片，缩略图正确；「添加到附件」后 DSH 输入框附件区出现该图且未自动发送；「忽略」、上滑、10 秒超时后不再提示同一张；进入页面 20 秒内的截图会提示、更早的不提示；深色模式下配色正确；未装 `@local/shotdrop` 时提示失败可忽略。

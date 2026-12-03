@@ -105,7 +105,9 @@ test('文件选择先进入草稿，发送时流式上传并引用收据', async
   assert.match(code, /uploadFilesAndSubmit/);
   assert.match(code, /"files",p\.optJSONArray\("files"\)/);
   assert.match(code, /fileRow\(file\.optString\("name"/);
-  assert.doesNotMatch(manifest, /READ_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE/);
+  // 0.13.0 起截图提示只读相册图片（Android 12 及以下沿用旧权限并限 12L），仍禁止广泛存储权限。
+  assert.doesNotMatch(manifest, /MANAGE_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_MEDIA_(?!IMAGES)/);
+  assert.match(manifest, /READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/);
 });
 
 

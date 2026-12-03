@@ -109,5 +109,5 @@ test('下载使用用户保存器、同服务 Cookie 和受限重定向，无原
   assert.match(native,/File\.createTempFile/);
   assert.match(native,/task\.document == document/);
   assert.doesNotMatch(native,/\.addJavascriptInterface\(|Authorization"|DocumentsContract\.deleteDocument/);
-  assert.doesNotMatch(manifest,/WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|READ_MEDIA_/);
+  assert.doesNotMatch(manifest,/WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|READ_MEDIA_(?!IMAGES)/);
 });

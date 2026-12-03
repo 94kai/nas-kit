@@ -18,6 +18,7 @@
 - 下载：系统「另存为」、网页 blob/data 导出、原生下载管理（最近 100 条、进度、取消、打开、分享、APK 安装）；单文件 256 MiB。
 - 前后台上报：`onResume` / `onPause` / 切导航时向当前 DSH 报一次 `POST /api/done-notify/presence`，供「任务完成微信提醒」判断；未装插件返回 404 时忽略。
 - 聊天入口支持文字、图片、文件发送与本地记录、补收；助手消息按常用 Markdown 原生渲染。
+- 截图提示（0.13.0+）：Agent 入口里 20 秒内的系统截图在顶部弹卡片，点「添加到附件」直接进入当前 DSH 会话输入框的附件区（需 DSH 侧独立插件 `@local/shotdrop`）。
 
 ## 构建与安装
 
@@ -31,7 +32,7 @@ cd android && ./scripts/build-android.sh
 
 `.local/` 被 Git 忽略，每台机器只需备好：
 
-- `.local/debug.keystore` —— 与旧包一致的调试签名 key（密码/别名是 Android 调试 key 公开默认值：store 密码 `android`、alias `androiddebugkey`、key 密码 `android`），可直接从 `~/.android/debug.keystore` 复制。
+- `.local/debug.keystore` —— 与历史包一致的调试签名 key（密码/别名是 Android 调试 key 公开默认值：store 密码 `android`、alias `androiddebugkey`、key 密码 `android`；证书 SHA-256 以 `78:2A:FA` 开头）。它是 `.local/` 里人工传递的文件，新机器从任何已有它的工作副本复制；**不要**用本机 `~/.android/debug.keystore`——每台机器自己生成的那把都不同，打出的包无法覆盖安装。
 
 需要 JDK 17、Android SDK Platform 35 与 Build Tools（AGP 8.9.0）；Gradle Wrapper 8.11.1 随仓库提供。默认 `applicationId` 为 `top.fnaio.direct`，与历史版本一致，可覆盖安装、保留 Cookie。
 

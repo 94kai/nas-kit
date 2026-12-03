@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Phone screenshot to attachment",
+    "description": "Takes a screenshot sent by the Android app and places it in the current session's composer as a draft attachment; never sends it."
+  }
+}

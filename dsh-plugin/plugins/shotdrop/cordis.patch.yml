@@ -1,0 +1,6 @@
+# 手机截图贴入附件：Host 半边接收 Android App 发来的截图并由打开的 DSH 页面领走；
+# Client 半边把图片放进当前会话输入框的附件区，不自动发送。
+- insert:
+    - id: shotdrop
+      name: '@local/shotdrop'
+      config: {}

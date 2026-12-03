@@ -64,12 +64,20 @@ public class MainActivity extends Activity {
     private boolean active, destroyed, clearHistoryOnFinish;
     /** 已经上报过「前台」的服务根地址；切换、离开时对它补一次「后台」。 */
     private String presenceBase;
+    /** Agent 入口的截图提示卡与监听；按 MediaStore id 记住已处理（添加/忽略/超时）的截图。 */
+    private ScreenshotHint shotHint;
+    private ScreenshotWatcher shotWatcher;
+    private Runnable stopShotWatcher;
+    private final java.util.Set<Long> handledShots = new java.util.HashSet<>();
+    private long loadingShotId;
+    private boolean shotPermissionAsked;
     private boolean menuExpanded, positionReady;
     private long dragGuardUntil;
     private ValueCallback<Uri[]> fileCallback;
     private AlertDialog externalDialog, exitDialog;
     private android.window.OnBackInvokedCallback backCallback;
     private static final int FILE_PICKER = 41;
+    private static final int MEDIA_PERMISSION = 43;
     private static final int BALL_DP = 44;
     private static final int MENU_HEIGHT_DP = 156;
 
@@ -96,6 +104,7 @@ public class MainActivity extends Activity {
         shiftScript = readAsset("dsh-shift.js");
         content.addView(web, new FrameLayout.LayoutParams(-1, -1));
         createFloatingMenu();
+        createScreenshotHint();
         setContentView(root);
         WebView.setWebContentsDebuggingEnabled(false);
         WebSettings settings = web.getSettings();
@@ -277,6 +286,68 @@ public class MainActivity extends Activity {
     private void refreshCurrentPage() {
         if (route == null) { showEntryList(); return; }
         if (web.getUrl() != null && route.allows(web.getUrl())) web.reload(); else openTarget();
+    }
+
+    /** Agent 入口：顶部居中的截图提示卡，与悬浮球无关；监听器只在有权限后启动。 */
+    private void createScreenshotHint() {
+        if (!webEntry()) return;
+        shotHint = new ScreenshotHint(this, new ScreenshotHint.Listener() {
+            @Override public void onAdd(ScreenshotWatcher.Shot shot) { addScreenshot(shot); }
+            @Override public void onIgnore(ScreenshotWatcher.Shot shot) { handledShots.add(shot.id); }
+        });
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(dp(300), -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        params.topMargin = dp(12);
+        content.addView(shotHint, params);
+        shotWatcher = new ScreenshotWatcher(this, this::onScreenshot);
+    }
+
+    private static String[] mediaPermission() {
+        return android.os.Build.VERSION.SDK_INT >= 33
+            ? new String[] { "android.permission.READ_MEDIA_IMAGES" }
+            : new String[] { "android.permission.READ_EXTERNAL_STORAGE" };
+    }
+
+    /** 页面可见时启动截图提示：没权限只在首次申请一次；有权限则查最近 20 秒并监听新增。 */
+    private void startShotHints() {
+        if (shotHint == null || route == null) return;
+        if (checkSelfPermission(mediaPermission()[0]) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (!shotPermissionAsked) { shotPermissionAsked = true; requestPermissions(mediaPermission(), MEDIA_PERMISSION); }
+            return;
+        }
+        if (stopShotWatcher == null) stopShotWatcher = shotWatcher.start();
+        String url = web.getUrl();
+        ScreenshotWatcher.latest(getContentResolver(), shot -> { if (shot != null) onScreenshot(shot); });
+    }
+
+    private void stopShotHints() {
+        if (stopShotWatcher != null) { stopShotWatcher.run(); stopShotWatcher = null; }
+        if (shotHint != null) shotHint.dismiss();
+    }
+
+    private void onScreenshot(ScreenshotWatcher.Shot shot) {
+        if (destroyed || !active || route == null) return;
+        if (handledShots.contains(shot.id) || loadingShotId == shot.id || shotHint.isShowing(shot.id)) return;
+        loadingShotId = shot.id;
+        ScreenshotWatcher.thumbnail(getContentResolver(), shot, bitmap -> {
+            if (loadingShotId == shot.id) loadingShotId = 0;
+            if (destroyed || !active || handledShots.contains(shot.id)) return;
+            shotHint.show(shot, bitmap);
+        });
+    }
+
+    /** 「添加到附件」：把这张截图发给当前页面对应的 DSH，由网页端放进输入框附件区。 */
+    private void addScreenshot(ScreenshotWatcher.Shot shot) {
+        String base = Presence.baseUrl(web.getUrl() != null ? web.getUrl() : route.entry());
+        String cookie = base == null ? null : CookieManager.getInstance().getCookie(base);
+        ShotDrop.send(getContentResolver(), base, cookie, shot, ok -> {
+            if (destroyed) return;
+            if (ok) { handledShots.add(shot.id); shotHint.success(); } else shotHint.failure();
+        });
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == MEDIA_PERMISSION && grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) startShotHints();
     }
 
     /** 工具箱桌面入口：与 Agent 同机制的第二套链接，各自保存、互不覆盖。 */
@@ -665,14 +736,14 @@ public class MainActivity extends Activity {
         }
     }
     @Override protected void onResume() {
-        super.onResume(); active = true; web.onResume(); downloads.resume(); syncPresence();
+        super.onResume(); active = true; web.onResume(); downloads.resume(); syncPresence(); startShotHints();
     }
     @Override protected void onPause() {
-        dropPresence(); active = false;
+        stopShotHints(); dropPresence(); active = false;
         CookieManager.getInstance().flush(); downloads.pause(); web.onPause(); super.onPause();
     }
     @Override protected void onDestroy() {
-        destroyed = true; handler.removeCallbacksAndMessages(null); downloads.close();
+        destroyed = true; stopShotHints(); handler.removeCallbacksAndMessages(null); downloads.close();
         if (android.os.Build.VERSION.SDK_INT >= 33 && backCallback != null) getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
         if (fileCallback != null) fileCallback.onReceiveValue(null);
         for (WebView popup : popups) { popup.stopLoading(); popup.destroy(); } popups.clear();
