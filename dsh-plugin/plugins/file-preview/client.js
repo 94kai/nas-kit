@@ -215,6 +215,129 @@ window.__ModuleLoader__.load({
           h('span',{className:'pk-video-detail'},detail)));
     }
 
+    // CSV：与工具箱的表格预览同源，走宿主整文件读取（bytes-complete），不另开 Host 路由。
+    const csvCss=`
+.pk-csv{height:100%;min-height:0;display:flex;flex-direction:column;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font:13px system-ui}
+.pk-csv *{box-sizing:border-box}
+.pk-csv-tools{display:flex;gap:8px;align-items:center;padding:8px;flex-wrap:wrap}
+.pk-csv input,.pk-csv button{font:inherit;color:inherit;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:5px;padding:8px}
+.pk-csv input{min-width:0;font-size:16px}
+.pk-csv-tools input{flex:1}
+.pk-csv button{cursor:pointer;min-height:36px}
+.pk-csv-scroll{flex:1;min-height:0;overflow:auto}
+.pk-csv table{border-spacing:0;table-layout:fixed;margin-right:22px}
+.pk-csv th,.pk-csv td{border-right:1px solid var(--dsw-alias-border-l1);border-bottom:1px solid var(--dsw-alias-border-l1);padding:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.pk-csv th{position:sticky;top:0;z-index:2;padding:0;background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-base));box-shadow:0 1px 0 var(--dsw-alias-border-l1)}
+.pk-csv-head{display:flex;position:relative;align-items:center;min-height:44px;padding:0 22px 0 8px}
+.pk-csv .pk-csv-sort{flex:1;min-width:0;display:flex;align-items:center;gap:5px;justify-content:flex-start;text-align:left;border:0;background:transparent;padding:8px 2px;font-weight:600;white-space:nowrap}
+.pk-csv-sort span:first-child{overflow:hidden;text-overflow:ellipsis}
+.pk-csv-sort-mark{font-size:12px;color:var(--dsw-alias-label-secondary);flex:none}
+.pk-csv .pk-csv-filter-button{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-secondary)}
+.pk-csv .pk-csv-filter-button.is-active{color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-base);border-radius:6px}
+.pk-csv-sort:focus-visible,.pk-csv-filter-button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
+.pk-csv-resize{width:22px;position:absolute;right:0;top:0;bottom:0;cursor:col-resize;touch-action:none;z-index:3}
+.pk-csv-resize:after{content:"";position:absolute;right:7px;top:12px;bottom:12px;border-left:2px solid var(--dsw-alias-border-l2)}
+.pk-csv-filter{display:flex;gap:6px;padding:8px;flex-wrap:wrap;align-items:center}
+.pk-csv td{height:32px;position:relative;vertical-align:middle;cursor:pointer}
+.pk-csv-cell{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-csv td.is-selected{overflow:visible;z-index:3}
+.pk-csv td.is-selected .pk-csv-cell{position:absolute;left:0;top:0;z-index:4;max-width:min(86vw,760px);padding:6px 12px;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:6px;box-shadow:0 6px 18px rgb(0 0 0 / .18);font-weight:500;white-space:pre-wrap;overflow-wrap:anywhere;text-overflow:clip}
+.pk-csv-filter input{flex:1}
+`;
+    function parseCsv(text){
+      const rows=[];let row=[],cell='',quoted=false;
+      for(let i=0;i<text.length;i++){
+        const c=text[i];
+        if(quoted){
+          if(c==='"'&&text[i+1]==='"'){cell+='"';i++;}
+          else if(c==='"')quoted=false;
+          else cell+=c;
+        }else if(c==='"'&&!cell)quoted=true;
+        else if(c===','){row.push(cell);cell='';}
+        else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell);rows.push(row);row=[];cell='';}
+        else cell+=c;
+      }
+      if(quoted)throw Error('CSV 引号未闭合');
+      if(cell||row.length){row.push(cell);rows.push(row);}
+      if(rows[0]?.[0])rows[0][0]=rows[0][0].replace(/^\uFEFF/,'');
+      const width=rows.reduce((max,r)=>Math.max(max,r.length),0);
+      const headers=Array.from({length:width},(_,i)=>rows[0]?.[i]||'第 '+(i+1)+' 列');
+      return {headers,rows:rows.slice(1).map((r,index)=>({index,cells:Array.from({length:width},(_,i)=>r[i]||'')}))};
+    }
+    function CsvPreview({content,scrollportRef}){
+      const [search,setSearch]=React.useState('');
+      const [filters,setFilters]=React.useState({});
+      const [sort,setSort]=React.useState(null);
+      const [widths,setWidths]=React.useState({});
+      const [filter,setFilter]=React.useState(null);
+      const [selected,setSelected]=React.useState(null);
+      const data=React.useMemo(()=>{
+        try{return parseCsv(new TextDecoder('utf-8',{fatal:true}).decode(content.data));}
+        catch(error){return {error:'CSV 解析失败：'+error.message,headers:[],rows:[]};}
+      },[content.data]);
+      const rows=React.useMemo(()=>{
+        const query=search.toLocaleLowerCase();
+        const result=data.rows.filter(({cells})=>(!query||cells.some(cell=>cell.toLocaleLowerCase().includes(query)))
+          &&Object.entries(filters).every(([i,value])=>!value||cells[i].toLocaleLowerCase().includes(value.toLocaleLowerCase())));
+        if(sort)result.sort((a,b)=>a.cells[sort.i].localeCompare(b.cells[sort.i],'zh-CN',{numeric:true})*(sort.desc?-1:1));
+        return result;
+      },[data,search,filters,sort]);
+      const body=React.useMemo(()=>h('tbody',null,rows.map(({cells,index})=>h('tr',{key:index},cells.map((cell,i)=>{
+        const key=index+':'+i,open=selected===key;
+        return h('td',{key:i,title:open?'':cell,className:open?'is-selected':'',onClick:()=>setSelected(open?null:key)},h('span',{className:'pk-csv-cell'},cell));
+      })))),[rows,selected]);
+      const columns=data.headers.map((_,i)=>widths[i]||180);
+      const tableWidth=columns.reduce((sum,value)=>sum+value,0);
+      const drag=React.useRef(null);
+      React.useEffect(()=>()=>{drag.current?.();},[]);
+      function resize(event,i){
+        event.preventDefault();
+        drag.current?.();
+        const scroller=event.currentTarget.closest('.pk-csv-scroll'),startX=event.clientX,initial=widths[i]||180,startScroll=scroller?scroller.scrollLeft:0;
+        let pointerX=startX,frame=null,scrolling=false;
+        const apply=()=>setWidths(w=>({...w,[i]:Math.max(64,Math.min(4000,initial+pointerX-startX+(scroller?scroller.scrollLeft-startScroll:0)))}));
+        const edge=()=>{
+          if(!scroller)return false;
+          const rect=scroller.getBoundingClientRect();
+          if(pointerX>rect.right-40){scroller.scrollLeft+=12;return true;}
+          if(pointerX<rect.left+40&&scroller.scrollLeft>0){scroller.scrollLeft-=12;return true;}
+          return false;
+        };
+        // 指针停在表格边缘时继续横向滚动并加宽，不用松手再拖。
+        const loop=()=>{scrolling=edge();if(scrolling){apply();frame=requestAnimationFrame(loop);}else frame=null;};
+        const move=ev=>{pointerX=ev.clientX;apply();if(!frame)frame=requestAnimationFrame(loop);};
+        const stop=()=>{cancelAnimationFrame(frame);frame=null;window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',stop);window.removeEventListener('pointercancel',stop);drag.current=null;};
+        drag.current=stop;
+        window.addEventListener('pointermove',move);
+        window.addEventListener('pointerup',stop);
+        window.addEventListener('pointercancel',stop);
+      }
+      return h('div',{className:'pk-csv'},
+        h('style',null,csvCss),
+        h('div',{className:'pk-csv-tools'},
+          h('input',{type:'search',placeholder:'搜索整个表格',value:search,onChange:event=>setSearch(event.target.value),'aria-label':'全局搜索'}),
+          h('span',null,rows.length+' / '+data.rows.length+' 行')),
+        filter!==null&&h('div',{className:'pk-csv-filter'},
+          h('span',null,'筛选：'+data.headers[filter]),
+          h('input',{value:filters[filter]||'',onChange:event=>setFilters({...filters,[filter]:event.target.value}),placeholder:'输入筛选内容','aria-label':'筛选内容'}),
+          h('button',{onClick:()=>setFilters({...filters,[filter]:''})},'清除'),
+          h('button',{onClick:()=>setFilter(null)},'关闭')),
+        data.error
+          ?h('p',{role:'alert'},data.error)
+          :h('div',{className:'pk-csv-scroll',ref:scrollportRef,tabIndex:0},
+            h('table',{style:{width:tableWidth}},
+              h('colgroup',null,columns.map((width,i)=>h('col',{key:i,style:{width}}))),
+              h('thead',null,h('tr',null,data.headers.map((name,i)=>h('th',{key:i},
+                h('div',{className:'pk-csv-head'},
+                  h('button',{className:'pk-csv-sort',title:'排序：'+name,'aria-label':'排序：'+name,onClick:()=>setSort(sort?.i===i?{i,desc:!sort.desc}:{i,desc:false})},
+                    h('span',null,name),
+                    h('span',{className:'pk-csv-sort-mark','aria-hidden':true},sort?.i===i?(sort.desc?'↓':'↑'):'↕')),
+                  h('button',{className:'pk-csv-filter-button'+(filters[i]?' is-active':''),'aria-label':'筛选 '+name,title:'筛选 '+name,onClick:()=>setFilter(i)},
+                    h('svg',{viewBox:'0 0 24 24',width:16,height:16,fill:'none',stroke:'currentColor',strokeWidth:1.8,'aria-hidden':true},h('path',{d:'M4 5h16l-6.5 7.4v5.1l-3 1.5v-6.6z',strokeLinejoin:'round'}))),
+                  h('span',{className:'pk-csv-resize',onPointerDown:event=>resize(event,i),title:'拖拽调整列宽'})))))),
+            body)));
+    }
+
     return {
       apply(ctx){
         // 原生右侧栏没装或未启用时保持休眠，不阻塞客户端启动。
@@ -226,6 +349,10 @@ window.__ModuleLoader__.load({
           // 视频正文在挂载后自己经 Host 路由取字节，所以用 renderer 而不是 bytes-complete。
           inner.effect(()=>inner.documentPreviews.register({id:videoId,extensions:VIDEO_EXTENSIONS,binaryExtensions:VIDEO_EXTENSIONS,priority:'extension',title:()=> '视频播放',loading:'renderer',wrap:false}));
           inner.effect(()=>inner.slots.inject('sidebar.right.tab.document',()=>inner.slots.register({name:'sidebar.right.tab.document',key:videoId},VideoPreview)));
+          // CSV 是纯文本表格，仍用宿主整文件读取，不需要额外路由。
+          const csvId='@local/file-preview/csv';
+          inner.effect(()=>inner.documentPreviews.register({id:csvId,extensions:['csv'],priority:'extension',title:()=> 'CSV 表格',loading:'bytes-complete',wrap:false}));
+          inner.effect(()=>inner.slots.inject('sidebar.right.tab.document',()=>inner.slots.register({name:'sidebar.right.tab.document',key:csvId},CsvPreview)));
         });
       }
     };

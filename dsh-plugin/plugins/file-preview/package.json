@@ -1,9 +1,9 @@
 {
   "name": "@local/file-preview",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "DSH 原生右侧栏文件预览：音频与视频文件可直接播放，视频按 Range 分块流式读取",
+  "description": "DSH 原生右侧栏文件预览：音频与视频文件可直接播放，CSV 显示为可筛选排序的表格",
   "exports": {
     ".": "./host.js",
     "./client": "./client.js",
