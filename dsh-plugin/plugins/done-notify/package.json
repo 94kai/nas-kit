@@ -1,9 +1,9 @@
 {
   "name": "@local/done-notify",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "任务完成提醒：App 不在前台时，向飞书群推送一轮任务的结果",
+  "description": "任务提醒：App 不在前台时，向飞书群推送一轮任务的结果，以及中途提问和授权请求",
   "exports": {
     ".": "./host.js",
     "./locale/*.json": "./locale/*.json",

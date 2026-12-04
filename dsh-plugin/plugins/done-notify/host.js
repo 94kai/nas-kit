@@ -86,9 +86,9 @@ function tookText(durationMs) {
   return `${Math.max(1, Math.round(durationMs / 1000))} 秒`
 }
 
-function buildMarkdown(device, title, durationMs, answer, mention) {
-  const header = `${mention}**【${device}】${title}** · 用时 ${tookText(durationMs)}`
-  const content = answer === '' ? header : `${header}\n\n${answer}`
+function buildMarkdown(device, title, meta, body, mention) {
+  const header = `${mention}**【${device}】${title}**${meta === '' ? '' : ` · ${meta}`}`
+  const content = body === '' ? header : `${header}\n\n${body}`
   if (Buffer.byteLength(content, 'utf8') <= MARKDOWN_MAX_BYTES) return content
 
   const suffix = '\n\n…（内容超长，已截断）'
@@ -100,6 +100,32 @@ function buildMarkdown(device, title, durationMs, answer, mention) {
     end += char.length
   }
   return content.slice(0, end).trimEnd() + suffix
+}
+
+/** 中途提问的正文：问题本身加选项标签，不带 detail（计划正文等长内容留在 App 里看）。 */
+function questionBody(questions) {
+  return questions
+    .map(question => {
+      const text = typeof question?.question === 'string' ? question.question.trim() : ''
+      if (text === '') return ''
+      const options = Array.isArray(question.options) ? question.options : []
+      const labels = options
+        .map(option => (typeof option?.label === 'string' ? option.label.trim() : ''))
+        .filter(label => label !== '')
+      return labels.length === 0 ? text : `${text}\n${labels.map(label => `· ${label}`).join('\n')}`
+    })
+    .filter(text => text !== '')
+    .join('\n\n')
+}
+
+/** 授权请求的正文：哪个工具要授权，附上可读的申请理由。 */
+function approvalBody(request) {
+  const display = request?.displayReason
+  const localized = typeof display === 'object' && display !== null ? (display['zh-CN'] ?? display.en ?? '') : ''
+  const reason = typeof request?.reason === 'string' ? request.reason.trim() : ''
+  const detail = String(localized ?? '').trim() || reason
+  const tool = typeof request?.toolName === 'string' ? request.toolName : '未知工具'
+  return [`\`${tool}\` 请求授权。`, detail].filter(line => line !== '').join('\n\n')
 }
 
 export function apply(ctx, config = {}) {
@@ -185,11 +211,11 @@ export function apply(ctx, config = {}) {
   }), 'done-notify: presence route')
 
   // ---- 投递：飞书群自定义机器人 ----
-  const deliver = async (device, title, durationMs, answer) => {
+  const deliver = async (title, meta, body) => {
     const [webhook, name, openId] = (readTextFile(FEISHU_WEBHOOK_FILE) ?? '').split(/\r?\n/, 3).map(line => line.trim())
     if (!FEISHU_WEBHOOK.test(webhook)) throw new Error('未在 ~/.feishu-webhook 配置有效的飞书 Webhook')
     const mention = name && /^ou_[\w-]+$/.test(openId ?? '') ? `<at id=${openId}></at> ` : ''
-    const content = buildMarkdown(device, title, durationMs, answer, mention)
+    const content = buildMarkdown(deviceName(settings), title, meta, body, mention)
     const response = await fetch(webhook, {
       method: 'POST',
       redirect: 'error',
@@ -198,8 +224,22 @@ export function apply(ctx, config = {}) {
       signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
     }).catch(error => { throw new Error(error.name === 'TimeoutError' ? '飞书 Webhook 请求超时' : '飞书 Webhook 连接失败') })
     if (!response.ok) throw new Error(`飞书 Webhook HTTP ${response.status}`)
-    const body = await response.json().catch(() => null)
-    if (body?.code !== 0) throw new Error(`飞书 Webhook 错误码 ${Number.isInteger(body?.code) ? body.code : '未知'}`)
+    const result = await response.json().catch(() => null)
+    if (result?.code !== 0) throw new Error(`飞书 Webhook 错误码 ${Number.isInteger(result?.code) ? result.code : '未知'}`)
+  }
+
+  /** 失败重试一次；返回最后一次失败，成功返回 null。 */
+  const sendWithRetry = async (title, meta, body) => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await deliver(title, meta, body)
+        return null
+      } catch (error) {
+        if (attempt === 1) return error
+        await new Promise(resolve => setTimeout(resolve, RETRY_MS))
+      }
+    }
+    return null
   }
 
   // ---- 消息打标与最后回答 ----
@@ -280,19 +320,8 @@ export function apply(ctx, config = {}) {
     } catch {
       // 标题读不到时用兜底文案。
     }
-    const device = deviceName(settings)
     const reply = answer && answer.at >= mark.at ? answer.text : ''
-    let failure = null
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        await deliver(device, title || '任务已完成', endedAt - mark.at, reply)
-        failure = null
-        break
-      } catch (error) {
-        failure = error
-        if (attempt === 0) await new Promise(resolve => setTimeout(resolve, RETRY_MS))
-      }
-    }
+    const failure = await sendWithRetry(title || '任务已完成', `用时 ${tookText(endedAt - mark.at)}`, reply)
     if (failure === null) {
       note(`finish ${id} 投递成功（${via}）`)
       log.info?.(`已推送完成提醒 ${id}`)
@@ -302,4 +331,60 @@ export function apply(ctx, config = {}) {
       log.warn?.(`推送完成提醒失败 ${id}：${detail}`)
     }
   }
+
+  // ---- 中途提问 / 等待授权：任务还没结束，也要把人叫回来 ----
+  /** 这一轮是从 App 前台发起的，才认作「手机上的任务」。 */
+  const fromPhone = id => {
+    const mark = marks.get(id)
+    if (mark === undefined) return false
+    const previousIdleAt = lastIdleAt.get(id) ?? 0
+    return previousIdleAt === 0 || mark.at >= previousIdleAt
+  }
+
+  const notifyAsk = async (kind, request) => {
+    const id = request?.agent === undefined ? '' : String(request.agent.session?.id ?? '')
+    if (id === '') return
+    if (stateAt(Date.now()) === 'foreground') {
+      note(`ask ${id} 询问时仍在前台，跳过（${kind}）`)
+      return
+    }
+    if (!fromPhone(id)) {
+      note(`ask ${id} 没有前台标记，跳过（${kind}）`)
+      return
+    }
+    const session = ctx.sessions.get(id)
+    if (session === undefined || session.header?.origin === 'subagent') return
+    const body = kind === 'approval'
+      ? approvalBody(request)
+      : questionBody(Array.isArray(request?.questions) ? request.questions : [])
+    let title = ''
+    try {
+      const snapshot = await ctx.sessionQuery.readTitle(id)
+      if (typeof snapshot?.title === 'string') title = snapshot.title.trim()
+    } catch {
+      // 标题读不到时用兜底文案。
+    }
+    const meta = kind === 'approval' ? '等你授权' : '等你回答'
+    const failure = await sendWithRetry(title || '任务停下等你处理', meta, body)
+    if (failure === null) {
+      note(`ask ${id} 投递成功（${kind}）`)
+      log.info?.(`已推送${meta}提醒 ${id}`)
+    } else {
+      const detail = describeError(failure)
+      note(`ask ${id} 投递失败（${kind}）：${detail}`)
+      log.warn?.(`推送${meta}提醒失败 ${id}：${detail}`)
+    }
+  }
+
+  /** 提问要等 4 秒再判定：晚到的切后台上报会到，4 秒内被答复也不必打扰。 */
+  const watchAsk = (kind, request, next) => {
+    let settled = false
+    const waiting = next()
+    later(() => {
+      if (!settled) void notifyAsk(kind, request)
+    }, SETTLE_MS)
+    return waiting.finally(() => { settled = true })
+  }
+  ctx.on('user-questions/request', (request, next) => watchAsk('question', request, next))
+  ctx.on('approval/request', (request, next) => watchAsk('approval', request, next))
 }
