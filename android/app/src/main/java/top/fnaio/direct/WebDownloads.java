@@ -35,7 +35,7 @@ import org.json.JSONTokener;
 public final class WebDownloads {
     public static final int SAVE_FILE = 42;
     private final Activity activity;
-    private final WebView web;
+    private WebView web;
     private final Supplier<AccessRoute> routes;
     private final Consumer<String> notice;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -80,7 +80,15 @@ public final class WebDownloads {
             while ((count = input.read(buffer)) != -1) out.write(buffer, 0, count);
             captureScript = new String(out.toByteArray(), StandardCharsets.UTF_8);
         } catch (Exception ignored) { captureScript = ""; }
-        web.setDownloadListener(this::onDownload);
+        bind(web);
+    }
+    /** 切换入口时把下载监听挪到新的 WebView；旧页面保留，但不再接收下载。 */
+    void bind(WebView next) {
+        if (web != null) web.setDownloadListener(null);
+        web = next;
+        if (next == null) return;
+        next.setDownloadListener(this::onDownload);
+        pageStarted();
     }
     public void pageStarted() {
         document++; key = null; polling = false; handler.removeCallbacks(pollTask);

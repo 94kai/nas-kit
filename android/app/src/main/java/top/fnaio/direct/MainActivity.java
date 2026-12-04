@@ -26,6 +26,7 @@ import android.view.WindowInsets;
 import android.webkit.CookieManager;
 import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
+import android.webkit.WebBackForwardList;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -52,6 +53,9 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<WebView> popups = new ArrayList<>();
+    /** 每个入口链接一个常驻 WebView，按最近使用排序，切换回来时直接复用已加载的页面。 */
+    private final java.util.LinkedHashMap<String, WebView> pages = new java.util.LinkedHashMap<>(4, 0.75f, true);
+    private final java.util.IdentityHashMap<WebView, String> pageEntries = new java.util.IdentityHashMap<>();
     private WebView web;
     private String quoteScript = "";
     private String shiftScript = "";
@@ -61,7 +65,7 @@ public class MainActivity extends Activity {
     private LinearLayout dropdown;
     private AccessRoute route;
     private SharedPreferences preferences;
-    private boolean active, destroyed, clearHistoryOnFinish;
+    private boolean active, destroyed;
     /** 已经上报过「前台」的服务根地址；切换、离开时对它补一次「后台」。 */
     private String presenceBase;
     /** Agent 入口的截图提示卡与监听；按 MediaStore id 记住已处理（添加/忽略/超时）的截图。 */
@@ -80,6 +84,10 @@ public class MainActivity extends Activity {
     private static final int MEDIA_PERMISSION = 43;
     private static final int BALL_DP = 44;
     private static final int MENU_HEIGHT_DP = 156;
+    /** 页面池上限：超出后销毁最久未用的后台页面，切回它时重新加载。 */
+    private static final int MAX_PAGES = 3;
+    /** Activity 因折叠屏换形态或系统回收而重建时，WebView 历史与当前页面的保存键。 */
+    private static final String STATE_WEB = "dsh.web";
 
     // DSH requires JavaScript; no native JS bridge or TLS exceptions.
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
@@ -97,17 +105,36 @@ public class MainActivity extends Activity {
         });
         content = new FrameLayout(this);
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
-        web = new WebView(this);
-        // 长按按钮/文字时 WebView 默认会做一次系统触感反馈，DSH 自身并不需要。
-        web.setHapticFeedbackEnabled(false);
         quoteScript = readAsset("dsh-quote.js");
         shiftScript = readAsset("dsh-shift.js");
+        web = createPage();
         content.addView(web, new FrameLayout.LayoutParams(-1, -1));
         createFloatingMenu();
         createScreenshotHint();
         setContentView(root);
         WebView.setWebContentsDebuggingEnabled(false);
-        WebSettings settings = web.getSettings();
+        CookieManager.getInstance().setAcceptCookie(true);
+        downloads = new WebDownloads(this, web, () -> route, this::notice);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            backCallback = this::handleBack;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
+        }
+        try {
+            initializeRoute();
+            updateBallDots();
+            if (!restoreTarget(saved)) openTarget();
+        } catch (IllegalArgumentException e) { showEntryList(); }
+    }
+
+    /**
+     * 新建一个承载入口链接的 WebView。每个链接一个常驻实例：切走时只暂停、不销毁，
+     * 切回来直接显示原页面，不再从零加载。
+     */
+    private WebView createPage() {
+        WebView page = new WebView(this);
+        // 长按按钮/文字时 WebView 默认会做一次系统触感反馈，DSH 自身并不需要。
+        page.setHapticFeedbackEnabled(false);
+        WebSettings settings = page.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
@@ -116,9 +143,8 @@ public class MainActivity extends Activity {
         settings.setSafeBrowsingEnabled(true);
         settings.setSupportMultipleWindows(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
-        CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
-        web.setWebChromeClient(new WebChromeClient() {
+        CookieManager.getInstance().setAcceptThirdPartyCookies(page, false);
+        page.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onCreateWindow(WebView view, boolean dialog, boolean userGesture, Message result) {
                 if (!userGesture) { notice("已阻止非用户触发的新窗口"); return false; }
                 return capturePopup(result);
@@ -138,39 +164,31 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
-        downloads = new WebDownloads(this, web, () -> route, this::notice);
-        web.setWebViewClient(new WebViewClient() {
+        page.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-                downloads.pageStarted();
+                if (view == web && downloads != null) downloads.pageStarted();
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
-                return interceptNavigation(request.getUrl(), request.hasGesture());
+                return interceptNavigation(request.getUrl(), request.hasGesture(), routeFor(view));
             }
             @Override public void onPageFinished(WebView view, String url) {
                 if (!quoteScript.isEmpty()) view.evaluateJavascript(quoteScript, null);
                 if (!shiftScript.isEmpty()) view.evaluateJavascript(shiftScript, null);
                 CookieManager.getInstance().flush();
+                if (view != web || downloads == null) return;
                 if (route == null || !route.allows(url)) return;
-                if (clearHistoryOnFinish) { view.clearHistory(); clearHistoryOnFinish = false; }
                 downloads.pageFinished(url);
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame()) notice("页面加载失败，请检查网络后用悬浮球刷新");
+                if (request.isForMainFrame() && view == web) notice("页面加载失败，请检查网络后用悬浮球刷新");
             }
             @Override public void onReceivedSslError(WebView view, SslErrorHandler ssl, SslError error) {
-                ssl.cancel(); notice("证书校验失败，已阻止连接；请检查设备时间和证书");
+                ssl.cancel();
+                if (view == web) notice("证书校验失败，已阻止连接；请检查设备时间和证书");
             }
         });
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
-            backCallback = this::handleBack;
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
-        }
-        try {
-            initializeRoute();
-            updateBallDots();
-            openTarget();
-        } catch (IllegalArgumentException e) { showEntryList(); }
+        return page;
     }
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
@@ -196,9 +214,9 @@ public class MainActivity extends Activity {
         TextView label = new TextView(this); label.setText(title); label.setTextSize(14); label.setTextColor(Color.rgb(45, 57, 79)); row.addView(label);
         row.setContentDescription(title); row.setFocusable(true); row.setOnClickListener(v -> action.run()); return row;
     }
-    /** 悬浮球菜单：Agent 与工具箱入口各自维护一套链接，第一项都在这里切换。 */
+    /** 悬浮球菜单：各入口分别维护自己的链接，第一项都在这里切换。 */
     private void populateMenu() {
-        dropdown.addView(menuAction("⇄", toolboxEntry() ? "切换链接" : "切换导航", () -> { setMenuExpanded(false); showEntryList(); }));
+        dropdown.addView(menuAction("⇄", linkedEntry() ? "切换链接" : "切换导航", () -> { setMenuExpanded(false); showEntryList(); }));
         dropdown.addView(menuAction("↻", "刷新当前页面", () -> { setMenuExpanded(false); refreshCurrentPage(); }));
         dropdown.addView(menuAction("↓", "下载管理", () -> { setMenuExpanded(false); downloads.showManager(); }));
     }
@@ -353,6 +371,18 @@ public class MainActivity extends Activity {
     /** 工具箱桌面入口：与 Agent 同机制的第二套链接，各自保存、互不覆盖。 */
     protected boolean toolboxEntry() { return false; }
 
+    /** 链接式入口（工具箱 / Jot）：与 Agent 共用宿主，但使用独立的一套链接。 */
+    protected boolean linkedEntry() { return false; }
+
+    /** 链接列表标题与编辑提示里显示的入口名。 */
+    protected String entryLabel() { return "DSH"; }
+
+    /** 新建链接时的地址占位提示。 */
+    protected String entryUrlHint() { return "https://example.com/dsh?token=…"; }
+
+    /** 本入口保存链接用的偏好文件。 */
+    protected String entryKey() { return "web_entry"; }
+
     /** 「Agent」桌面入口：保存多个网址并一键切换。 */
     protected boolean webEntry() { return false; }
 
@@ -363,8 +393,8 @@ public class MainActivity extends Activity {
         route = new AccessRoute(url);
     }
 
-    /** 每个入口一套链接列表：Agent 用 web_entry，工具箱用自己的偏好，互不覆盖。 */
-    private SharedPreferences entryPrefs() { return getSharedPreferences(toolboxEntry() ? "toolbox_entry" : "web_entry", MODE_PRIVATE); }
+    /** 每个入口一套链接列表：Agent / 工具箱 / Jot 各用一个偏好文件，互不覆盖。 */
+    private SharedPreferences entryPrefs() { return getSharedPreferences(entryKey(), MODE_PRIVATE); }
 
     /** 工具箱入口固定进入工具箱页面：网址没带 toolbox 参数时追加 ?toolbox=1；Agent 按保存的网址原样加载。 */
     private String entryUrl() {
@@ -378,7 +408,72 @@ public class MainActivity extends Activity {
     }
 
     private void openTarget() {
-        web.loadUrl(entryUrl()); syncPresence();
+        openPage(route.entry(), entryUrl());
+    }
+
+    /** 取回入口已加载的页面；没有才新建并加载。 */
+    private void openPage(String entry, String url) {
+        WebView page = pages.get(entry);
+        if (page != null) { attachPage(page, entry); return; }
+        // 首次打开时复用 onCreate 里的空 WebView，避免多留一个没人用的页面。
+        page = web != null && !pageEntries.containsKey(web) ? web : createPage();
+        pages.put(entry, page);
+        pageEntries.put(page, entry);
+        attachPage(page, entry);
+        page.loadUrl(url);
+    }
+
+    /** 把页面切到前台；旧页面暂停但保留，切回来直接复用。 */
+    private void attachPage(WebView page, String entry) {
+        if (web == page) { trimPages(); return; }
+        if (web != null) { web.onPause(); content.removeView(web); }
+        content.addView(page, 0, new FrameLayout.LayoutParams(-1, -1));
+        web = page;
+        downloads.bind(page);
+        page.onResume();
+        if (page.getUrl() != null) downloads.pageFinished(page.getUrl());
+        syncPresence();
+        trimPages();
+    }
+
+    /** 超过上限时销毁最久未用的后台页面；当前页永远保留。 */
+    private void trimPages() {
+        java.util.Iterator<java.util.Map.Entry<String, WebView>> it = pages.entrySet().iterator();
+        while (pages.size() > MAX_PAGES && it.hasNext()) {
+            WebView page = it.next().getValue();
+            if (page == web) continue;
+            it.remove();
+            pageEntries.remove(page);
+            page.stopLoading();
+            page.destroy();
+        }
+    }
+
+    /** 后台页面按自己的入口 Origin 判断导航，避免被当前入口的规则误伤。 */
+    private AccessRoute routeFor(WebView page) {
+        String entry = pageEntries.get(page);
+        if (entry == null) return route;
+        if (route != null && route.entry().equals(entry)) return route;
+        try { return new AccessRoute(entry); } catch (IllegalArgumentException e) { return route; }
+    }
+
+    /**
+     * 重建 Activity 时优先回到被回收前的那一页，而不是入口 URL。
+     * WebView 仍要重新加载网络页面（进程回收后没有 DOM 快照），但用户停留的会话和位置不会丢。
+     */
+    private boolean restoreTarget(Bundle saved) {
+        if (saved == null) return false;
+        Bundle state = saved.getBundle(STATE_WEB);
+        if (state == null) return false;
+        WebBackForwardList history = web.restoreState(state);
+        if (history == null || history.getCurrentItem() == null) return false;
+        String url = history.getCurrentItem().getUrl();
+        if (url == null || url.isEmpty() || "about:blank".equals(url) || route == null || !route.allows(url)) return false;
+        pages.put(route.entry(), web);
+        pageEntries.put(web, route.entry());
+        downloads.bind(web);
+        syncPresence();
+        return true;
     }
 
     /** 前后台切换或切导航后，把当前导航对应的 DSH 的前台状态同步一次。 */
@@ -488,7 +583,7 @@ public class MainActivity extends Activity {
         }
         body.setOnDragListener((view, event) -> true);
         android.widget.ScrollView scroll = new android.widget.ScrollView(this); scroll.addView(body);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(toolboxEntry() ? "工具箱链接" : "切换导航").setView(scroll)
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(linkedEntry() ? entryLabel() + "链接" : "切换导航").setView(scroll)
             .setNegativeButton("取消", null).setNeutralButton("新增", (d, w) -> showEntryEditor(items, -1)).create();
         ref[0] = dialog; dialog.show();
     }
@@ -528,15 +623,14 @@ public class MainActivity extends Activity {
 
     /** 新增（index < 0）或修改已保存网址；删除也在修改页里完成。 */
     private void showEntryEditor(JSONArray items, int index) {
-        boolean toolbox = toolboxEntry();
         boolean editing = index >= 0 && index < items.length();
         JSONObject existing = editing ? items.optJSONObject(index) : null;
         int active = entryPrefs().getInt("active", 0);
         LinearLayout form = new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL); form.setPadding(dp(16), dp(4), dp(16), dp(4));
         EditText name = new EditText(this); name.setSingleLine(true);
-        name.setHint(toolbox ? "名称（可选），如：工具箱首页" : "名称（可选），如：DSH 会话"); form.addView(name);
+        name.setHint(linkedEntry() ? "名称（可选），如：" + entryLabel() + " 首页" : "名称（可选），如：DSH 会话"); form.addView(name);
         EditText url = new EditText(this); url.setSingleLine(true);
-        url.setHint(toolbox ? "https://…/（可带 ?toolbox=1 与 token）" : "https://example.com/dsh?token=…");
+        url.setHint(entryUrlHint());
         url.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI); form.addView(url);
         if (existing != null) { name.setText(existing.optString("name", "")); url.setText(existing.optString("url", "")); }
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -595,9 +689,9 @@ public class MainActivity extends Activity {
         String url = items.optJSONObject(index).optString("url", "");
         if (url.isEmpty()) return;
         try {
-            AccessRoute next = new AccessRoute(url);
-            web.stopLoading(); route = next;
-            web.clearHistory(); clearHistoryOnFinish = true; openTarget(); updateBallDots();
+            route = new AccessRoute(url);
+            openTarget();
+            updateBallDots();
         } catch (IllegalArgumentException e) { notice(e.getMessage()); }
     }
 
@@ -630,10 +724,10 @@ public class MainActivity extends Activity {
     }
 
     /** Internal links stay in WebView; external user links open the system browser. */
-    private boolean interceptNavigation(Uri uri, boolean userGesture) {
-        if (route == null) return true;
+    private boolean interceptNavigation(Uri uri, boolean userGesture, AccessRoute current) {
+        if (current == null) return true;
         if (downloads.localNavigation(uri.toString(), "下载文件.bin")) return true;
-        AccessRoute.Navigation destination = route.navigation(uri.toString());
+        AccessRoute.Navigation destination = current.navigation(uri.toString());
         if (destination == AccessRoute.Navigation.IN_APP) return false;
         if (destination == AccessRoute.Navigation.BLOCKED) { notice("已阻止不支持或含凭据的链接"); return true; }
         if (userGesture) openExternal(uri); else confirmExternal(uri);
@@ -666,7 +760,7 @@ public class MainActivity extends Activity {
             if (destroyed || route != popupRoute || !popups.contains(popup)) { handler.post(close); return; }
             if (handled[0] || "about:blank".equals(uri.toString())) return;
             handled[0] = true;
-            if (!interceptNavigation(uri, true)) web.loadUrl(uri.toString());
+            if (!interceptNavigation(uri, true, popupRoute)) web.loadUrl(uri.toString());
             handler.post(close);
         };
         popup.setWebViewClient(new WebViewClient() {
@@ -742,6 +836,12 @@ public class MainActivity extends Activity {
         stopShotHints(); dropPresence(); active = false;
         CookieManager.getInstance().flush(); downloads.pause(); web.onPause(); super.onPause();
     }
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        Bundle state = new Bundle();
+        web.saveState(state);
+        out.putBundle(STATE_WEB, state);
+    }
     @Override protected void onDestroy() {
         destroyed = true; stopShotHints(); handler.removeCallbacksAndMessages(null); downloads.close();
         if (android.os.Build.VERSION.SDK_INT >= 33 && backCallback != null) getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
@@ -749,6 +849,10 @@ public class MainActivity extends Activity {
         for (WebView popup : popups) { popup.stopLoading(); popup.destroy(); } popups.clear();
         if (externalDialog != null) externalDialog.dismiss();
         if (exitDialog != null) exitDialog.dismiss();
-        web.stopLoading(); web.destroy(); super.onDestroy();
+        java.util.Set<WebView> all = new java.util.HashSet<>(pages.values());
+        if (web != null) all.add(web);
+        for (WebView page : all) { page.stopLoading(); page.destroy(); }
+        pages.clear(); pageEntries.clear(); web = null;
+        super.onDestroy();
     }
 }
