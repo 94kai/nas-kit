@@ -385,6 +385,8 @@ export function apply(ctx, config = {}) {
     }, SETTLE_MS)
     return waiting.finally(() => { settled = true })
   }
-  ctx.on('user-questions/request', (request, next) => watchAsk('question', request, next))
-  ctx.on('approval/request', (request, next) => watchAsk('approval', request, next))
+  // 必须 prepend：api-remotes 在启动时就挂了转发给前端客户端的同一条瀑布，客户端在场时会直接答完、
+  // 不再调用 next，追加注册的监听永远轮不到。前面挂一个先拿请求再往下传的观察者才看得到提问。
+  ctx.on('user-questions/request', (request, next) => watchAsk('question', request, next), { prepend: true })
+  ctx.on('approval/request', (request, next) => watchAsk('approval', request, next), { prepend: true })
 }
