@@ -34,10 +34,11 @@ export class FnosTransport {
   }
   async signing() {
     if(this.material)return this.material;
-    for(const name of (await readdir(this.assetsDir)).filter(name=>name.endsWith('.js')&&name.startsWith('bdf49c3c'))) {
+    for(const name of (await readdir(this.assetsDir)).filter(name=>name.endsWith('.js')&&!name.startsWith('._'))) {
       const source=await readFile(path.join(this.assetsDir,name),'utf8');
-      const bytes=source.match(/Ny=.*?Uint8Array\(\[([\d,]+)\]/s),salt=source.match(/l=\[`([^`]+)`,r,s,c,o,t\]/);
-      if(bytes&&salt){this.material={key:String.fromCharCode(...bytes[1].split(',').map(n=>Number(n)^185)),salt:salt[1]};return this.material;}
+      if(!source.includes('authx'))continue;
+      const bytes=source.match(/new Uint8Array\(\[([\d,]+)\]\)[\s\S]{0,160}?\^(\d{1,3})[;)]/),salt=source.match(/\[`([^`]{16,128})`,(?:\w+,){4}\w+\]\.join\(/);
+      if(bytes&&salt){this.material={key:Buffer.from(bytes[1].split(',').map(n=>Number(n)^Number(bytes[2]))).toString('utf8'),salt:salt[1]};return this.material;}
     }
     throw httpError('当前飞牛音乐版本的签名协议尚不兼容',503);
   }
