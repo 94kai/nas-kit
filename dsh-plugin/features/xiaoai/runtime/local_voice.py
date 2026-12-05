@@ -137,6 +137,8 @@ class LocalVoice:
         self.command = None
         self.resume_at = 0
         self.cue_until = 0.0
+        self.profile_id = profile_id
+        self.level = 0.0
         self.duck_volume = None
         self.lock = asyncio.Lock()
         self.timer = asyncio.create_task(self.run())
@@ -488,6 +490,8 @@ class LocalVoice:
                 return
             if resumed:
                 self.kws.reset_stream(self.stream)
+        energy = float(np.mean(wake_input * wake_input))
+        self.level += min(1.0, wake_input.size / (0.4 * RATE)) * (energy - self.level)
         self.wake_activity.mark(ACTIVE)
         self.stream.accept_waveform(RATE, np.clip(wake_input * (8 / 32768), -1, 1))
         while self.kws.is_ready(self.stream):
@@ -495,8 +499,62 @@ class LocalVoice:
             if self.kws.get_result(self.stream):
                 self.kws.reset_stream(self.stream)
                 logger.info("NAS 唤醒命中: %s", self.wake_word)
-                self.command = asyncio.create_task(self.cue())
+                self.command = asyncio.create_task(self.answer(self.level))
                 return
+
+    # 跨音箱仲裁：两台都听到同一句唤醒时只让一台应答。先命中者优先；命中时间差
+    # 在 0.15 秒内比响度，再按设备名兜底，保证两台各自算出的结果一致。
+    CLAIM_WINDOW = 2.0
+    CLAIM_SETTLE = 0.15
+    CLAIM_TIE = 0.15
+
+    def claim_path(self):
+        return self.root / f"{self.profile_id}-wake-claim.json"
+
+    def write_claim(self, level):
+        try:
+            path = self.claim_path()
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"at": time.time(), "level": level}), encoding="utf-8")
+            tmp.replace(path)
+        except OSError:
+            pass
+
+    def claims(self):
+        now, found = time.time(), {}
+        for path in self.root.glob("*-wake-claim.json"):
+            try:
+                claim = json.loads(path.read_text(encoding="utf-8"))
+                at = float(claim["at"])
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            if now - at <= self.CLAIM_WINDOW:
+                found[path.name[: -len("-wake-claim.json")]] = {"at": at, "level": float(claim.get("level") or 0)}
+        return found
+
+    def answer_first(self, claims):
+        mine = claims.get(self.profile_id)
+        if mine is None:
+            return True
+        others = {name: claim for name, claim in claims.items() if name != self.profile_id}
+        if any(claim["at"] < mine["at"] - self.CLAIM_TIE for claim in others.values()):
+            return False
+        group = {self.profile_id: mine}
+        group.update({name: claim for name, claim in others.items() if abs(claim["at"] - mine["at"]) <= self.CLAIM_TIE})
+        return min(group, key=lambda name: (-group[name]["level"], name)) == self.profile_id
+
+    async def answer(self, level):
+        self.write_claim(level)
+        await asyncio.sleep(self.CLAIM_SETTLE)
+        if self.answer_first(self.claims()):
+            await self.cue()
+            return
+        # 落败方删掉自己的命中，避免影响下一句话在两台之间的取舍。
+        try:
+            self.claim_path().unlink()
+        except OSError:
+            pass
+        logger.info("另一台音箱已应答，本次保持静默")
 
     async def duck(self):
         """放歌时先压低音量再收音，让静音判定能生效。"""
