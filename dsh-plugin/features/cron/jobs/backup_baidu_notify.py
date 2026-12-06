@@ -134,13 +134,12 @@ def clip_bytes(text, limit):
 
 
 def payload_for(task, outcome, body, short):
-    desp = f'## ⏰ 定时任务结果\n\n**任务**：{task[0]}\n**结果**：{outcome}\n\n{body}'
-    level = '完成' if outcome == '成功' else '告警'
+    desp = f'## ⏰ 备份结果\n\n**任务**：{task[0]}\n**结果**：{outcome}\n\n{body}'
     return {
-        'title': clip(f'⏰ 定时 · {task[0]} · {outcome}', 100),
+        'title': clip(f'⏰ {task[0]} · {outcome}', 100),
         'short': clip(f'{device()} · {short}', 200),
         'desp': clip_bytes(desp, MAX_DESP),
-        'tags': ['家庭', '定时', level],
+        'tags': ['百度网盘'],
     }
 
 

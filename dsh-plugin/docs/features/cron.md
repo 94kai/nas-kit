@@ -7,6 +7,7 @@
 - 入口：工具箱首页卡片与主面板 `pocket-kit.cron`，由 `features/utilities/client.js` 装配（第四个 utility 视图）；Host 条目 `pocket-kit-cron`，子路径 `@local/pocket-kit/cron`。
 - Host 关闭时页面仍在，请求返回 503；页面不缓存任务列表，每次打开重新读取。
 - 自带一条任务 `backup-baidu-notify`：每周一 20:00 把飞牛「备份百度网盘」最近一次结果推到 Server酱 Max，脚本在 `jobs/backup_baidu_notify.py`（只读飞牛备份数据库，通知渠道与 done-notify 共用 `~/.scmax-key`）。
+- 周报只用 `百度网盘` 标签，标题为 `⏰ 备份百度网盘 · 成功/进行中/失败`；若当天无记录，正文会注明展示的是最近一次结果。
 
 ## API 与行为
 
