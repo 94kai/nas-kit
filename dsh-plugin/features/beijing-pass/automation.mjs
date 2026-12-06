@@ -58,7 +58,7 @@ export class BeijingPassAutomation {
         this.state.lastRun.status = 'interrupted';
         this.state.lastRun.message = '上次检测因服务重启中断；已记录的申请不会再次自动提交，请查询实际状态';
         this.state.lastRun.completedAt = new Date().toISOString();
-        try { await this.notify(this.state.lastRun, '进京证检测中断提醒'); await this.save(); }
+        try { await this.notify(this.state.lastRun, '进京证检测中断', '服务已重启，请查询实际办理状态。'); await this.save(); }
         catch (cause) { this.loadError = `检测状态恢复失败：${cause.message}`; console.error(this.loadError); }
       }
       this.schedule();
@@ -119,8 +119,9 @@ export class BeijingPassAutomation {
     return this.publicState();
   }
 
-  async notify(run, title) {
-    const result = await this.owner.sendNotification(title, [`- 车辆：${run.plate || '未确定'}`, `- 自动申请：${this.state.enabled ? '已开启' : '未开启'}`, `- 申请日期：${run.applyDate}`, `- 类型：${this.state.entryType === '01' ? '六环内' : '六环外'}`, `- 检测结果：${run.message}`, `- 检测时间：${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}`].join('\n'));
+  async notify(run, title, detail) {
+    const summary = [run.plate, run.applyDate, this.state.entryType === '01' ? '六环内' : '六环外'].filter(Boolean).join(' · ');
+    const result = await this.owner.sendNotification(title, summary, detail);
     run.notificationStatus = result.status;
     run.notificationError = result.error || '';
   }
@@ -150,13 +151,13 @@ export class BeijingPassAutomation {
       } else if (!this.state.enabled) {
         run.status = 'disabled';
         run.message += '；自动申请未开启，未提交申请，请手动办理或开启自动申请';
-        await this.notify(run, '进京证续办提醒：自动申请未开启');
+        await this.notify(run, '进京证待续办', '自动申请未开启，请手动办理。');
       } else {
         const key = `${vehicle.vId}:${this.state.entryType}:${applyDate}`;
         if (this.state.attempts[key]) {
           run.status = 'already-attempted';
           run.message = '该车辆和日期已经尝试自动申请，不重复提交；请查询审核状态';
-          await this.notify(run, `进京证申请状态提醒：${run.plate}`);
+          await this.notify(run, '进京证已尝试申请', '本次未重复提交，请查询审核状态。');
         } else {
           if (!this.owner.scmaxConfigured) throw error('未在 ~/.scmax-key 配置有效的 Server酱 Max SendKey，未提交自动申请');
           // 先持久化尝试记录，防止超时、重启或重复点击再次提交。
@@ -166,14 +167,14 @@ export class BeijingPassAutomation {
           const applied = await this.owner.apply({ confirmed: true, vehicleId: String(vehicle.vId), entryType: this.state.entryType, applyDate });
           run.status = 'submitted';
           run.message = `${applied.message}；后台每分钟检查审核结果，最多 15 次，结束后发送 SCMax 提醒`;
-          await this.notify(run, `进京证自动申请已提交：${run.plate}`);
+          await this.notify(run, '进京证自动申请已提交', '等待审核结果。');
         }
       }
     } catch (cause) {
       run.status = 'failed';
       run.message = `${cause.message}；未确认申请成功，请查询状态${this.state.enabled ? '' : '；自动申请未开启'}`;
       console.error('进京证检测失败：', cause.message);
-      await this.notify(run, '进京证检测或自动申请失败');
+      await this.notify(run, '进京证检测或自动申请失败', `${cause.message}；请查询实际办理状态。`);
     } finally {
       run.completedAt = new Date().toISOString();
       try { await this.save(); } finally { this.running = false; }

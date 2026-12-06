@@ -178,16 +178,15 @@ export class BeijingPassModule {
     if (!this.monitor || this.monitor.notificationStatus !== 'pending') return;
     this.monitor.notificationStatus = 'sending';
     const stopped = this.monitor.status === 'stopped';
-    const finalStatus = stopped ? '轮询已停止，尚未取得最终结果' : this.monitor.lastStatus;
-    const reason = record?.shsbyyms || record?.shsbyy || this.monitor.lastError || '';
-    const title = stopped ? `进京证查询超时：${this.monitor.plate}` : `进京证审核结果：${this.monitor.plate} ${finalStatus}`;
-    const details = [`- 车辆：${this.monitor.plate}`, `- 状态：${finalStatus}`, `- 生效日期：${this.monitor.applyDate}`, `- 类型：${this.monitor.entryType === '01' ? '六环内' : '六环外'}`, `- 已查询：${this.monitor.attempts}/${MAX_POLL_ATTEMPTS} 次`, reason ? `- 说明：${reason}` : '', `- 检查时间：${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}`].filter(Boolean).join('\n');
-    const result = await this.sendNotification(title, details);
+    const title = stopped ? '进京证审核查询超时' : `进京证审核：${this.monitor.lastStatus}`;
+    const summary = `${this.monitor.plate} · ${this.monitor.applyDate} · ${this.monitor.entryType === '01' ? '六环内' : '六环外'}`;
+    const detail = stopped ? '暂未查到最终结果，请手动查询。' : record?.shsbyyms || record?.shsbyy || '';
+    const result = await this.sendNotification(title, summary, detail);
     this.monitor.notificationStatus = result.status;
     if (result.status === 'failed') this.monitor.lastError = `${this.monitor.lastError ? `${this.monitor.lastError}；` : ''}${result.error}`;
   }
 
-  async sendNotification(title, details) {
+  async sendNotification(title, summary, detail) {
     const { key, uid } = this.readScmaxKey();
     if (!key) return { status: 'not-configured', error: '未在 ~/.scmax-key 配置有效的 Server酱 Max SendKey' };
     if(this.closed) throw httpError('功能正在卸载',503);
@@ -196,9 +195,9 @@ export class BeijingPassModule {
     try {
       const payload = {
         title: clip(title, 100),
-        short: clip(title, 200),
-        desp: clipBytes(`## ${title}\n\n${details}`, 32 * 1024),
-        tags: ['家庭', '进京证', this.monitor?.status === 'completed' ? '完成' : '告警'],
+        short: clip([summary, detail].filter(Boolean).join(' · '), 200),
+        desp: clipBytes([summary, detail].filter(Boolean).join('\n\n'), 32 * 1024),
+        tags: ['进京证'],
       };
       const response = await fetch(`https://${uid}.max.ft07.com/v1/send`, {
         method: 'POST', signal: controller.signal, redirect: 'error',

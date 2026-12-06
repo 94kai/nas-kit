@@ -16,6 +16,8 @@ SCMax 通知从 DSH 服务运行用户的 `~/.scmax-key` 读取 SendKey，具体
 
 提醒使用 SCMax Markdown 消息，向 `https://<uid>.max.ft07.com/v1/send` 发送，不跟随重定向；HTTP 200 且带 `pushid` 才记为接口受理，不等于实际送达或已读。未配置有效的 `~/.scmax-key` 时不能开启或提交新的自动申请，手动办理不受影响。
 
+审核结果、查询超时、续办和自动办理提醒统一只用 `进京证` 标签。标题直接写结果，摘要展示车牌、日期和范围；必要时补充原因或下一步，不再重复标题、轮询次数或检查时间。
+
 ## 共同接入与移动端
 
 客户端由 `features/utilities/client.js` 装配 React 页面，不嵌入旧 HTML、不另起服务器。工具箱卡片打开 `pocket-kit.beijing-pass`；Host 条目为 `pocket-kit-beijing-pass`。管理请求走已认证的 `POST /api/pocket-kit/beijing-pass`，JSON envelope 为 `{path,method,body}`，要求 `X-Pocket-Kit: 1` 和同源 JSON。路径限制在功能内部。Agent 工具 `pocket_beijing_pass` 先 help 发现接口，与 UI 共用 FeatureService；权限授予、凭据和真实终端命令只在 UI。
