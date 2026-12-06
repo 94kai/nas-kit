@@ -6,6 +6,7 @@ package top.fnaio.direct;
  */
 public final class JotActivity extends MainActivity {
     @Override protected boolean linkedEntry() { return true; }
+    @Override protected boolean jotEntry() { return true; }
     @Override protected String entryLabel() { return "Jot"; }
     @Override protected String entryKey() { return "jot_entry"; }
     @Override protected String entryUrlHint() { return "https://…/app"; }

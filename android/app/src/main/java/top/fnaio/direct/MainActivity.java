@@ -92,6 +92,8 @@ public class MainActivity extends Activity {
     /** 推送/外部链接协议：dshagent://open?session=<会话 ID>[&base=<DSH 地址>]。 */
     private static final String DEEP_LINK_SCHEME = "dshagent";
     private static final Pattern DEEP_LINK_SESSION = Pattern.compile("session-[A-Za-z0-9-]{8,80}");
+    /** Jot 提醒深链：jot=1[&jotItem=<条目 ID>]，由 Server酱 的 scopen 按钮传入。 */
+    private static final Pattern JOT_ITEM = Pattern.compile("\\d{1,16}");
 
     // DSH requires JavaScript; no native JS bridge or TLS exceptions.
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
@@ -147,6 +149,26 @@ public class MainActivity extends Activity {
         if (intent == null) return false;
         Uri data = intent.getData();
         boolean fromData = data != null && DEEP_LINK_SCHEME.equals(data.getScheme()) && "open".equals(data.getHost());
+        String jot = data != null ? data.getQueryParameter("jot") : null;
+        String jotItem = data != null ? data.getQueryParameter("jotItem") : null;
+        if (jot == null) jot = intent.getStringExtra("jot");
+        if (jotItem == null) jotItem = intent.getStringExtra("jotItem");
+        if (jotItem != null || "1".equals(jot)) {
+            if (jotItem != null && !JOT_ITEM.matcher(jotItem).matches()) {
+                notice("链接里的 Jot 条目编号无效");
+                return true;
+            }
+            if (jotEntry()) {
+                if (jotItem == null) openJotEntry(); else openJotItem(jotItem);
+            } else {
+                Intent target = new Intent(this, JotActivity.class);
+                target.putExtra("jot", "1");
+                if (jotItem != null) target.putExtra("jotItem", jotItem);
+                target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(target);
+            }
+            return true;
+        }
         String session = fromData ? data.getQueryParameter("session") : intent.getStringExtra("session");
         String base = fromData ? data.getQueryParameter("base") : decodeBase(intent.getStringExtra("base"));
         if (session == null || !DEEP_LINK_SESSION.matcher(session).matches()) {
@@ -181,6 +203,52 @@ public class MainActivity extends Activity {
             notice("链接里的 DSH 地址无效");
         }
         return true;
+    }
+
+    /** 打开 Jot 入口保存的当前链接；还没配置地址时回到链接列表。 */
+    private void openJotEntry() {
+        if (route != null) { openTarget(); return; }
+        notice("还没有配置 Jot 地址，请先在 Jot 入口新增");
+        showEntryList();
+    }
+
+    /** 在 Jot 入口保存的地址上附加 item 参数，打开提醒对应的条目。 */
+    private void openJotItem(String item) {
+        String entry = activeEntryUrl();
+        if (entry == null || entry.isEmpty()) {
+            notice("还没有配置 Jot 地址，无法打开条目");
+            showEntryList();
+            return;
+        }
+        try {
+            String url = jotItemUrl(entry, item);
+            route = new AccessRoute(entry);
+            WebView page = pages.get(entry);
+            if (page == null) {
+                openPage(entry, url);
+            } else {
+                attachPage(page, entry);
+                if (!url.equals(page.getUrl())) page.loadUrl(url);
+            }
+            updateBallDots();
+        } catch (IllegalArgumentException e) {
+            notice(e.getMessage());
+        }
+    }
+
+    /** 保留 Jot 入口地址的查询参数，去掉旧 item，再追加本次条目。 */
+    private static String jotItemUrl(String url, String item) {
+        Uri uri = Uri.parse(url);
+        Uri.Builder builder = new Uri.Builder()
+            .scheme(uri.getScheme())
+            .encodedAuthority(uri.getEncodedAuthority())
+            .encodedPath(uri.getEncodedPath());
+        for (String name : uri.getQueryParameterNames()) {
+            if ("item".equalsIgnoreCase(name)) continue;
+            for (String value : uri.getQueryParameters(name)) builder.appendQueryParameter(name, value);
+        }
+        builder.appendQueryParameter("item", item);
+        return builder.build().toString();
     }
 
     /** scopen 链接可能把 base 作为已编码的 extra 传进来，两种形式都接受。 */
@@ -467,6 +535,9 @@ public class MainActivity extends Activity {
 
     /** 链接式入口（工具箱 / Jot）：与 Agent 共用宿主，但使用独立的一套链接。 */
     protected boolean linkedEntry() { return false; }
+
+    /** Jot 入口：接收提醒深链并打开对应条目。 */
+    protected boolean jotEntry() { return false; }
 
     /** 链接列表标题与编辑提示里显示的入口名。 */
     protected String entryLabel() { return "DSH"; }

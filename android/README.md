@@ -20,7 +20,7 @@
 - 返回键和 Android 13+ 返回手势：先收起菜单 → 网页后退 → 第一页确认退出。
 - 下载：系统「另存为」、网页 blob/data 导出、原生下载管理（最近 100 条、进度、取消、打开、分享、APK 安装）；单文件 256 MiB。
 - 前后台上报：`onResume` / `onPause` / 切导航时向当前 DSH 报一次 `POST /api/done-notify/presence`，供「任务完成提醒」判断；未装插件返回 404 时忽略。
-- 深链：`dshagent://open?session=<会话 ID>` 打开 Agent 入口并定位到该会话，供推送或外部链接使用；需要 DSH 侧安装 `@local/dsh-deep-link`。
+- 深链：`dshagent://open?session=<会话 ID>` 打开 Agent 入口并定位到该会话，供推送或外部链接使用；需要 DSH 侧安装 `@local/dsh-deep-link`。Jot 提醒也可用 `scopen` 的 `jot=1&jotItem=<条目 ID>` 打开已保存的 Jot 入口并定位条目。
 - 聊天入口支持文字、图片、文件发送与本地记录、补收；助手消息按常用 Markdown 原生渲染。
 - 截图提示（0.13.0+）：Agent 入口里 20 秒内的系统截图在顶部弹卡片，点「添加到附件」直接进入当前 DSH 会话输入框的附件区（需 DSH 侧独立插件 `@local/shotdrop`）。
 

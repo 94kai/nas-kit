@@ -1,4 +1,4 @@
-# Android Agent 0.16.0
+# Android Agent 0.16.1
 
 装在手机上的 DSH 客户端：Android 8.0+（`minSdk 26`，`targetSdk 35`），包名 `top.fnaio.direct`，推荐更新 Android System WebView。它不是 DSH 插件，不修改 NAS 上的 DSH、Lucky 或其他服务，只按用户保存的 HTTP(S) 网址直连访问。
 
@@ -65,6 +65,15 @@
 - 会话由 DSH 侧独立插件 `@local/dsh-deep-link` 从页面的 `?session=` 参数读出后调用 `uiWorkspace.openSession` 打开；没装插件时只会打开 DSH 首页。
 - 只接受 `session-` 开头、8–80 位字母数字与连字符的会话 ID；地址必须是原有规则允许的 HTTP(S) 无凭据地址。
 - 也支持 Server酱 的 `scopen://top.fnaio.direct?session=…&base=…`：参数作为 Intent extras 传入，配合 Server酱 的「应用拉起白名单」可在推送到达时零点击直接打开。
+
+## 深链打开 Jot 条目
+
+Server酱 的 Jot 提醒按钮可以带 `jot=1&jotItem=<条目 ID>`，并指定 `sc.component=top.fnaio.direct/top.fnaio.direct.JotActivity`：
+
+- App 读取 `jotItem`（1–16 位数字），保留 Jot 入口当前链接的路径和查询参数，去掉旧 `item` 后追加 `?item=<条目 ID>` 再加载；
+- 页面已经加载过时，在同一个 Jot WebView 里导航，不新建页面；
+- 还没配置 Jot 链接时打开链接列表并提示；
+- Jot 页面从 `?item=` 读取条目编号并打开详情；没有该参数时按原来的默认页面打开。
 
 ## 下载与文件
 
