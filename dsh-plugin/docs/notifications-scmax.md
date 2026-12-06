@@ -47,6 +47,21 @@ Content-Type: application/json
 - `base` 必须是 URL 编码的 DSH 根地址；不传时客户端用当前 Agent 入口；
 - 客户端需已支持 `scopen` 的 extras（Android Agent 0.16.0+）。
 
+## 一步确认：触发请求（sccall://）
+
+按钮点击后由 App 直接对目标发**空体 HTTPS POST**，把响应前 100 字纯文本弹在底部，不打开浏览器。适合「我确认了」「签收」这类一步操作：
+
+```markdown
+[✅ 我吃过药了](sccall://med.example.com/take?sc.button=1&sc.style=primary&sc.icon=check&sc.title=确认今天吃过药)
+```
+
+- 写法是 `sccall://<主机>/<路径>?<原有参数>&sc.*`，客户端自动换成 `https://`；`sccallback://` 是等价别名。
+- 只认公网 HTTPS：客户端强制拒绝 `10.*`、`172.16-31.*`、`192.168.*`、`127.*`、`169.254.*`、`::1`、`fe80::`、`*.local` 与 `http://`，目标必须先经反代暴露。
+- 回应就是提示语：返回纯文本一句话（如 `✅ 07:41 已确认吃过药`），客户端不解析 HTML 或 Markdown，只取前 100 字。
+- `sc.title`（确认框标题）≤ 30 字，放在查询参数里，写 Markdown 的 `"标题"` 不生效；整个查询串 ≤ 2 KB。
+- 点击强制弹确认框并展示真实主机名，防止「按钮写 A、实际请求 B」；常点的可在确认框勾选「以后不再确认」，随时能在 App「我的 › 通知与推送 › 已信任的应用」撤销。
+- 仓库内实例：定时任务 `med-remind` 的吃药提醒，见 [定时任务文档](features/cron.md)。
+
 ## 模板 1：任务完成
 
 `title`：`✅ 已完成 · 整理 NAS 备份`
