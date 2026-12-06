@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """吃药提醒：推一条带「已吃药」按钮的 Server酱 Max 通知；点了按钮脚本就结束。
-没点的话前 10 次每 5 分钟推一次，之后每小时一次，到 22:00 收工；点了之后会再补一条确认回执。
+没点的话前 10 次每 10 分钟推一次，之后每小时一次再 10 次，推完就收工；点了之后会再补一条确认回执。
 
 按钮走 Server酱 ActionMotion 的 sccall://：手机点确认后由 App 直接发起空体 HTTPS POST，
 请求的是配置里的公网地址（由反代把该地址映射到本脚本监听的 127.0.0.1:<端口>）。
@@ -43,11 +43,11 @@ DEFAULTS = {
     'public_url': '',
     'listen_host': '127.0.0.1',
     'listen_port': 17340,
-    'interval_minutes': 5,        # 前 fast_pushes 次的间隔
+    'interval_minutes': 10,       # 前 fast_pushes 次的间隔
     'fast_pushes': 10,            # 前几次推得密
     'slow_interval_minutes': 60,  # 超过之后改成每小时
-    'max_pushes': 30,             # 兜底：总次数
-    'stop_at': '22:00',           # 到点还没确认就收工，别和第二天那次抢端口
+    'slow_pushes': 10,            # 之后每小时再推几次，推完就收工
+    'stop_at': '22:00',           # 兜底：到这个钟点还没推完也收工，别和第二天那次抢端口
     'confirm_push': True,         # 点了确认后，再推一条回执，方便回看
     'title': '💊 该吃药了',
     'tags': ['吃药'],
@@ -78,7 +78,7 @@ def normalize(config):
     config['interval_minutes'] = float(config['interval_minutes'])
     config['slow_interval_minutes'] = float(config['slow_interval_minutes'])
     config['fast_pushes'] = int(config['fast_pushes'])
-    config['max_pushes'] = int(config['max_pushes'])
+    config['slow_pushes'] = int(config['slow_pushes'])
     config['confirm_push'] = config['confirm_push'] is not False and config['confirm_push'] != 'false'
     config['listen_port'] = int(config['listen_port'])
     if config['interval_minutes'] <= 0:
@@ -87,8 +87,8 @@ def normalize(config):
         sys.exit('slow_interval_minutes 必须大于 0')
     if config['fast_pushes'] < 1:
         sys.exit('fast_pushes 至少为 1')
-    if config['max_pushes'] < 1:
-        sys.exit('max_pushes 至少为 1')
+    if config['slow_pushes'] < 0:
+        sys.exit('slow_pushes 不能是负数')
     if not re.fullmatch(r'([01]?\d|2[0-3]):[0-5]\d', str(config['stop_at'])):
         sys.exit('stop_at 要写成 HH:MM，例如 22:00')
     return config
@@ -162,8 +162,10 @@ def stop_deadline(config):
 def payload_for(config, sccall, count, started):
     now = dt.datetime.now(TZ)
     fast = config['fast_pushes']
+    total = fast + config['slow_pushes']
     rhythm = (f'前 {fast} 次每 {duration(config["interval_minutes"])}一次，'
-              f'之后每 {duration(config["slow_interval_minutes"])}一次，{config["stop_at"]} 停止')
+              f'之后每 {duration(config["slow_interval_minutes"])}一次再 {config["slow_pushes"]} 次，'
+              f'共 {total} 次')
     title = config['title'] if count == 1 else f"{config['title']} · 第 {count} 次"
     lines = [
         '## 💊 该吃药了',
@@ -329,7 +331,7 @@ def main():
     ap.add_argument('--interval', type=float, help='临时覆盖配置里的 interval_minutes（可写小数，如 0.2）')
     ap.add_argument('--slow-interval', type=float, help='临时覆盖配置里的 slow_interval_minutes')
     ap.add_argument('--fast-pushes', type=int, help='临时覆盖配置里的 fast_pushes')
-    ap.add_argument('--max-pushes', type=int, help='临时覆盖配置里的 max_pushes')
+    ap.add_argument('--slow-pushes', type=int, help='临时覆盖配置里的 slow_pushes')
     ap.add_argument('--stop-at', help='临时覆盖配置里的 stop_at（HH:MM）')
     ap.add_argument('--no-confirm-push', action='store_true', help='确认后不发回执')
     ap.add_argument('--dry-run', action='store_true', help='只打印第一条 payload，不监听也不发送')
@@ -346,8 +348,8 @@ def main():
         config['slow_interval_minutes'] = args.slow_interval
     if args.fast_pushes:
         config['fast_pushes'] = args.fast_pushes
-    if args.max_pushes:
-        config['max_pushes'] = args.max_pushes
+    if args.slow_pushes:
+        config['slow_pushes'] = args.slow_pushes
     if args.stop_at:
         config['stop_at'] = args.stop_at
     if args.no_confirm_push:
@@ -368,6 +370,7 @@ def main():
         sys.exit(f'端口 {config["listen_port"]} 起不来（{error}），可能有上一次的提醒还在等确认')
     log(f'监听 {config["listen_host"]}:{config["listen_port"]}{route}，公网地址 {config["public_url"]}')
     deadline = stop_deadline(config)
+    total = config['fast_pushes'] + config['slow_pushes']
     try:
         count = 0
         while True:
@@ -377,8 +380,8 @@ def main():
             except RuntimeError as error:
                 sys.exit(f'推送失败：{error}')
             log(f'第 {count} 次提醒已推送（pushid {result["pushid"]}）')
-            if count >= config['max_pushes']:
-                log(f'推满 {count} 次还没确认，放弃今天的提醒')
+            if count >= total:
+                log(f'推满 {total} 次还没确认，今天就到这儿')
                 return 1
             gap = config['interval_minutes'] if count < config['fast_pushes'] else config['slow_interval_minutes']
             # 最后一次等待不超过 stop_at，免得到点后还空转一小时

@@ -43,18 +43,18 @@ crontab 由任务列表**整个覆盖**生成：固定头部（`SHELL=/bin/sh`�
 
 1. 先在 `127.0.0.1:<listen_port>`（默认 `17340`）起一个单接口 HTTP 服务，路径取自配置里公网地址的路径（例如 `/take`）。端口和路径每天固定，反代只配一次。
 2. 推一条 Server酱 Max 通知，正文里是独占段落的 `sccall://` 动作按钮（协议见 [通知模板](../notifications-scmax.md)）。手机点确认后 App 直接对公网地址发空体 HTTPS POST，不打开浏览器。
-3. 收到 POST 就回一句纯文本（App 底部弹前 100 字）并退出。没点的话前 `fast_pushes`（默认 10）次每 `interval_minutes`（默认 5 分钟）推一次，之后每 `slow_interval_minutes`（默认 60 分钟）一次。到 `stop_at`（默认 `22:00`）或推满 `max_pushes`（默认 30）次还没确认，就以退出码 1 放弃当天——这条兜底是为了别让脚本拖到第二天 07:40 抢端口。
+3. 收到 POST 就回一句纯文本（App 底部弹前 100 字）并退出。没点的话前 `fast_pushes`（默认 10）次每 `interval_minutes`（默认 10 分钟）推一次，之后每 `slow_interval_minutes`（默认 60 分钟）一次、再推 `slow_pushes`（默认 10）次就收工：从 07:40 算起正好 20 条、19:10 结束。`stop_at`（默认 `22:00`）只是兜底，防止手动起得太晚拖到第二天 07:40 抢端口。
 4. 浏览器直接打开同一地址看到的是确认页（表单提交同一个 POST），方便在电脑上验证，不必等推送。
 5. 确认后若 `confirm_push` 为真，再补一条回执 `✅ 已确认 · 吃药`（第一次提醒时间、确认时间、用时、第几次提醒），因为 Server酱 不会把按钮点击回写到原消息，只能靠这条留痕。
 
-配置 `.local/data/cron/med-remind.json`：`public_url`（必填，手机能访问的公网 HTTPS 地址，反代到 `listen_host:listen_port`）、`listen_host`、`listen_port`、`interval_minutes`（那个 X）、`fast_pushes`、`slow_interval_minutes`、`max_pushes`、`stop_at`、`confirm_push`（确认后是否补回执）、`title`、`tags`。`public_url` 为空时脚本报错退出，不发推送。临时调参数可以直接用命令行：`med_remind.py --interval 0.2 --fast-pushes 3 --slow-interval 0.5 --max-pushes 5 …`；`--dry-run` 只打印 payload。
+配置 `.local/data/cron/med-remind.json`：`public_url`（必填，手机能访问的公网 HTTPS 地址，反代到 `listen_host:listen_port`）、`listen_host`、`listen_port`、`interval_minutes`（那个 X）、`fast_pushes`、`slow_interval_minutes`、`slow_pushes`、`stop_at`、`confirm_push`（确认后是否补回执）、`title`、`tags`。`public_url` 为空时脚本报错退出，不发推送。临时调参数可以直接用命令行：`med_remind.py --interval 0.5 --fast-pushes 3 --slow-interval 1 --slow-pushes 2 …`；`--dry-run` 只打印 payload。
 
 ## 重要决策
 
 - 任务列表存 JSON 而不是一文件一任务：页面需要整表读写与校验，JSON 一次原子写更简单；「一文件一任务」的好处只在手工编辑，而这里明确以页面为唯一入口。
 - 整个覆盖而不是增删单行：crontab 没有事务，整表覆盖才能保证「列表即事实」；代价是必须配外来条目保护，所以 `force` 只在页面看过列表后由本人确认。
 - 立即运行直接 `sh -c` 任务命令，不经过 crontab：方便从页面验证任务本身；与 cron 执行的差别只是环境变量更干净（同样只给 `HOME`/`PATH`/`LANG`）。
-- 吃药提醒不把确认状态放进 Host：确认只是一个 POST，脚本自己就知道什么时候停；常驻到确认（最长到 `stop_at`）比让 Host 记状态简单，也不占 Host 生命周期。代价是脚本运行期间占一个回环端口，下一次触发时若上次没退会报「端口起不来」。
+- 吃药提醒不把确认状态放进 Host：确认只是一个 POST，脚本自己就知道什么时候停；常驻到确认（最长到推完 `fast_pushes + slow_pushes` 次或 `stop_at`）比让 Host 记状态简单，也不占 Host 生命周期。代价是脚本运行期间占一个回环端口，下一次触发时若上次没退会报「端口起不来」。
 - 前端只做中文，不接 locale：遵循 dsh-plugin 的只考虑中文约定；`locale/*.json` 只保留包元信息。
 
 ## 生命周期
@@ -71,7 +71,7 @@ Host 条目由 `mountUtility` 注册：`CronModule` 在 `factory` 里读 `jobs.j
 - 迁移：用 `CronModule.save(..., force)` 写入 `jobs.json` 并覆盖 crontab，返回 `inSync=true`、无外来条目；`crontab -l` 为新渲染结果；周报脚本在新路径 `--dry-run` 正常。
 - `dsh --profile web --dump-config` 出现 `pocket-kit-cron` 条目；`pm2 restart dsh` 后 online，重启后日志无报错。未登录探测三条路由统一 401（登录门槛在路由之前），Host 实际响应须在 GUI 打开「定时任务」卡片确认，由用户刷新原页面验证。
 - 未执行：浏览器四档宽度与真机软键盘验收；`npm run check` / `npm test` 按仓库约定未运行。
-- 吃药提醒（2026-12-06）：端到端跑通。任务 `40 7 * * *` 已装进 crontab（`inSync=true`、无外来条目），`public_url` 走 Lucky 反代；手机点 `sccall://` 按钮后脚本收到 POST、回提示语并退出（12:42:12 实测），未确认时按 30 秒短节奏重推、点确认后进程退出、端口释放均正常；确认回执也验证过（12:46:42 点确认后立即推出 `✅ 已确认 · 吃药`）。反代规则的后端必须写 `http://127.0.0.1:17340`：写成 https 会得到 Lucky 的 502，因为客户端对明文服务发 TLS 握手。
+- 吃药提醒（2026-12-06）：端到端跑通。任务 `40 7 * * *` 已装进 crontab（`inSync=true`、无外来条目），`public_url` 走 Lucky 反代；手机点 `sccall://` 按钮后脚本收到 POST、回提示语并退出（12:42:12 实测），未确认时按 30 秒短节奏重推、点确认后进程退出、端口释放均正常；确认回执也验证过（12:46:42 点确认后立即推出 `✅ 已确认 · 吃药`）。节奏改成「10 分钟 × 10 次 + 每小时 × 10 次」后，用假的发送端跑过一遍循环：2+2 次推满即退出码 1，没有真实推送。反代规则的后端必须写 `http://127.0.0.1:17340`：写成 https 会得到 Lucky 的 502，因为客户端对明文服务发 TLS 握手。
 
 ## 变更记录
 
