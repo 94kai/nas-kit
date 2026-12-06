@@ -81,9 +81,13 @@ function answerText(message) {
 }
 
 function tookText(durationMs) {
-  const minutes = durationMs / 60_000
-  if (minutes >= 1) return `${Math.round(minutes)} 分钟`
-  return `${Math.max(1, Math.round(durationMs / 1000))} 秒`
+  const total = Math.max(1, Math.round(durationMs / 1000))
+  if (total < 60) return `${total}s`
+  const minutes = Math.floor(total / 60)
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return rest === 0 ? `${hours}h` : `${hours}h${rest}m`
 }
 
 const oneLine = value => String(value ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim()
@@ -154,7 +158,7 @@ function donePayload({ device, title, duration, answer, sessionId, base, env }) 
 
 ${reply}`
   return {
-    title: clip(`✅ ${device} · ${took} · ${name}`, 100),
+    title: clip(`✅ ${device} ${took} ${name}`, 100),
     short: clip(answer === '' ? '任务已结束，无文字回复' : plainSummary(answer), 200),
     desp: clipBytes(desp, DESP_MAX_BYTES),
     tags: cleanTags([env, 'DSH', '完成']),
@@ -170,7 +174,7 @@ function askPayload({ device, title, question, sessionId, base, env }) {
 
 **问题**：${text}`
   return {
-    title: clip(`⏸ ${device} · 等你回答 · ${name}`, 100),
+    title: clip(`⏸ ${device} 等你回答 ${name}`, 100),
     short: clip(plainSummary(text), 200),
     desp: clipBytes(desp, DESP_MAX_BYTES),
     tags: cleanTags([env, 'DSH', '等待']),
@@ -186,7 +190,7 @@ function approvalPayload({ device, title, tool, reason, sessionId, base, env }) 
 **工具**：\`${toolName}\`
 **理由**：${reason === '' ? '（未提供理由）' : reason}`
   return {
-    title: clip(`⏸ ${device} · 等你授权 · ${toolName}`, 100),
+    title: clip(`⏸ ${device} 等你授权 ${toolName}`, 100),
     short: clip(plainSummary(`${oneLine(tool) || '未知工具'} 请求授权：${reason === '' ? '未提供理由' : reason}`), 200),
     desp: clipBytes(desp, DESP_MAX_BYTES),
     tags: cleanTags([env, 'DSH', '等待']),
