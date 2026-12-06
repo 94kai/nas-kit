@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """吃药提醒：推一条带「已吃药」按钮的 Server酱 Max 通知；点了按钮脚本就结束。
-没点的话前 10 次每 5 分钟推一次，之后每小时一次，到 22:00 收工。
+没点的话前 10 次每 5 分钟推一次，之后每小时一次，到 22:00 收工；点了之后会再补一条确认回执。
 
 按钮走 Server酱 ActionMotion 的 sccall://：手机点确认后由 App 直接发起空体 HTTPS POST，
 请求的是配置里的公网地址（由反代把该地址映射到本脚本监听的 127.0.0.1:<端口>）。
@@ -48,6 +48,7 @@ DEFAULTS = {
     'slow_interval_minutes': 60,  # 超过之后改成每小时
     'max_pushes': 30,             # 兜底：总次数
     'stop_at': '22:00',           # 到点还没确认就收工，别和第二天那次抢端口
+    'confirm_push': True,         # 点了确认后，再推一条回执，方便回看
     'title': '💊 该吃药了',
     'tags': ['吃药'],
 }
@@ -78,6 +79,7 @@ def normalize(config):
     config['slow_interval_minutes'] = float(config['slow_interval_minutes'])
     config['fast_pushes'] = int(config['fast_pushes'])
     config['max_pushes'] = int(config['max_pushes'])
+    config['confirm_push'] = config['confirm_push'] is not False and config['confirm_push'] != 'false'
     config['listen_port'] = int(config['listen_port'])
     if config['interval_minutes'] <= 0:
         sys.exit('interval_minutes 必须大于 0')
@@ -211,7 +213,26 @@ def send(key, payload):
             last = '连接失败、超时或响应无效'
         if attempt == 0:
             time.sleep(2)
-    sys.exit(f'推送失败：{last}')
+    raise RuntimeError(last)
+
+
+def receipt_payload(config, count, started, confirmed_at):
+    """点了确认之后再推的那条——Server酱 那边不会回写动作结果，只能靠它留痕。"""
+    elapsed = int((confirmed_at - started).total_seconds())
+    minutes, seconds = divmod(elapsed, 60)
+    took = f'{minutes} 分 {seconds} 秒' if minutes else f'{seconds} 秒'
+    rows = [
+        f'| 第一次提醒 | {started:%H:%M} |',
+        f'| 确认时间 | {confirmed_at:%H:%M} |',
+        f'| 用了 | {took}（第 {count} 次提醒时点的） |',
+        '| 今日状态 | 已吃完，不再提醒 |',
+    ]
+    return {
+        'title': clip('✅ 已确认 · 吃药', 100),
+        'short': clip(f'{device()} · {confirmed_at:%H:%M} 确认 · 第 {count} 次提醒时点的', 200),
+        'desp': clip_bytes('## ✅ 已确认吃过药\n\n| 项目 | 内容 |\n| --- | --- |\n' + '\n'.join(rows), MAX_DESP),
+        'tags': list(config['tags'])[:10],
+    }
 
 
 class ConfirmHandler(BaseHTTPRequestHandler):
@@ -310,6 +331,7 @@ def main():
     ap.add_argument('--fast-pushes', type=int, help='临时覆盖配置里的 fast_pushes')
     ap.add_argument('--max-pushes', type=int, help='临时覆盖配置里的 max_pushes')
     ap.add_argument('--stop-at', help='临时覆盖配置里的 stop_at（HH:MM）')
+    ap.add_argument('--no-confirm-push', action='store_true', help='确认后不发回执')
     ap.add_argument('--dry-run', action='store_true', help='只打印第一条 payload，不监听也不发送')
     args = ap.parse_args()
 
@@ -328,6 +350,8 @@ def main():
         config['max_pushes'] = args.max_pushes
     if args.stop_at:
         config['stop_at'] = args.stop_at
+    if args.no_confirm_push:
+        config['confirm_push'] = False
     config = normalize(config)
     tz, route, sccall = public_target(config)
     started = dt.datetime.now(TZ)
@@ -348,7 +372,10 @@ def main():
         count = 0
         while True:
             count += 1
-            result = send(key, payload_for(config, sccall, count, started))
+            try:
+                result = send(key, payload_for(config, sccall, count, started))
+            except RuntimeError as error:
+                sys.exit(f'推送失败：{error}')
             log(f'第 {count} 次提醒已推送（pushid {result["pushid"]}）')
             if count >= config['max_pushes']:
                 log(f'推满 {count} 次还没确认，放弃今天的提醒')
@@ -357,7 +384,14 @@ def main():
             # 最后一次等待不超过 stop_at，免得到点后还空转一小时
             remain = max(0.0, (deadline - dt.datetime.now(TZ)).total_seconds())
             if server.confirmed.wait(min(gap * 60, remain)):
-                log('已确认，结束')
+                confirmed_at = dt.datetime.now(TZ)
+                log(f'{confirmed_at:%H:%M:%S} 已确认，结束')
+                if config['confirm_push']:
+                    try:
+                        receipt = send(key, receipt_payload(config, count, started, confirmed_at))
+                        log(f'已发确认回执（pushid {receipt["pushid"]}）')
+                    except RuntimeError as error:
+                        log(f'确认回执没发出去：{error}')
                 return 0
             if dt.datetime.now(TZ) >= deadline:
                 log(f'到 {config["stop_at"]} 还没确认，放弃今天的提醒')
