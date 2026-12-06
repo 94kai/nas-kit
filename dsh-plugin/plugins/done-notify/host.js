@@ -156,7 +156,7 @@ function openButton(sessionId, label, icon, base) {
   return `[${label}](scopen://top.fnaio.direct?${params.join('&')})`
 }
 
-function donePayload({ device, title, duration, answer, sessionId, base, env }) {
+function donePayload({ device, title, duration, answer, sessionId, base }) {
   const name = clip(title || '任务已完成', 80)
   const took = tookText(duration)
   const reply = answer === '' ? '_（无文字回复）_' : balancedFence(clipText(answer, 8_000))
@@ -168,11 +168,11 @@ ${reply}${isLongContent(reply) ? `\n\n${action}` : ''}`
     title: clip(`✅ ${device} ${took} ${name}`, 100),
     short: clip(answer === '' ? '任务已结束，无文字回复' : plainSummary(answer), 200),
     desp: clipBytes(desp, DESP_MAX_BYTES),
-    tags: cleanTags([env, 'DSH', '完成']),
+    tags: cleanTags([device, '任务完成']),
   }
 }
 
-function askPayload({ device, title, question, sessionId, base, env }) {
+function askPayload({ device, title, question, sessionId, base }) {
   const name = clip(title || '任务停下等你处理', 80)
   const text = question === '' ? '（没有可显示的问题）' : question
   const action = openButton(sessionId, '去回答', 'bell', base)
@@ -185,11 +185,11 @@ function askPayload({ device, title, question, sessionId, base, env }) {
     title: clip(`⏸ ${device} 等你回答 ${name}`, 100),
     short: clip(plainSummary(text), 200),
     desp: clipBytes(desp, DESP_MAX_BYTES),
-    tags: cleanTags([env, 'DSH', '等待']),
+    tags: cleanTags([device, '任务询问']),
   }
 }
 
-function approvalPayload({ device, title, tool, reason, sessionId, base, env }) {
+function approvalPayload({ device, title, tool, reason, sessionId, base }) {
   const toolName = oneLine(tool) || '未知工具'
   const detail = reason === '' ? '（未提供理由）' : reason
   const action = openButton(sessionId, '去授权', 'check', base)
@@ -203,7 +203,7 @@ function approvalPayload({ device, title, tool, reason, sessionId, base, env }) 
     title: clip(`⏸ ${device} 等你授权 ${toolName}`, 100),
     short: clip(plainSummary(`${oneLine(tool) || '未知工具'} 请求授权：${reason === '' ? '未提供理由' : reason}`), 200),
     desp: clipBytes(desp, DESP_MAX_BYTES),
-    tags: cleanTags([env, 'DSH', '等待']),
+    tags: cleanTags([device, '任务询问']),
   }
 }
 
@@ -277,7 +277,6 @@ async function sendWithRetry(payload) {
 export function apply(ctx, config = {}) {
   const log = typeof ctx.logger === 'function' ? ctx.logger('done-notify') : console
   const settings = readJsonFile(configFile) ?? {}
-  const envTag = typeof settings.env === 'string' && settings.env.trim() !== '' ? settings.env.trim() : '家庭'
   const baseUrl = typeof settings.base === 'string' ? settings.base.trim() : ''
 
   const pending = new Set()
@@ -444,7 +443,6 @@ export function apply(ctx, config = {}) {
       answer: reply,
       sessionId: id,
       base: baseUrl,
-      env: envTag,
     })
     const outcome = await sendWithRetry(payload)
     if (outcome.ok) {
@@ -495,7 +493,6 @@ export function apply(ctx, config = {}) {
           reason: approvalBody(request),
           sessionId: id,
           base: baseUrl,
-          env: envTag,
         })
       : askPayload({
           device,
@@ -503,7 +500,6 @@ export function apply(ctx, config = {}) {
           question: questionBody(Array.isArray(request?.questions) ? request.questions : []),
           sessionId: id,
           base: baseUrl,
-          env: envTag,
         })
     const outcome = await sendWithRetry(payload)
     const meta = kind === 'approval' ? '等你授权' : '等你回答'

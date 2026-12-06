@@ -15,7 +15,7 @@ Content-Type: application/json
   "title": "✅ 已完成 · 整理 NAS 备份",
   "short": "DEV · 用时 3 分 20 秒 · 已生成周报",
   "desp": "## ✅ 任务完成\n…",
-  "tags": ["家庭", "DSH", "完成"]
+  "tags": ["DEV", "任务完成"]
 }
 ```
 
@@ -30,7 +30,7 @@ Content-Type: application/json
 | `title` | 必填，单行；去掉换行与多余空格；超过 100 字截断。**前 20 字必须是结论**：`✅ 已完成`、`⏸ 等你回答`、`⏸ 等你授权`、`❌ 失败`、`⏰ 定时`。 |
 | `short` | 可选，单行，最多 200 字；格式建议 `设备 · 耗时/状态 · 一句摘要`。不填时 App 会从正文提取。 |
 | `desp` | GFM Markdown；不写原始 HTML；图片只允许 `https://`；超过 32 KB 截断并标记。 |
-| `tags` | 按「环境 / 模块 / 级别」三段：`["家庭","DSH","完成"]`、`["家庭","DSH","等待"]`、`["家庭","DSH","告警"]`；定时任务用 `["家庭","定时","完成"]`。 |
+| `tags` | 任务提醒只用设备名和 `任务完成` 或 `任务询问`（含授权）；告警可用 `["家庭","DSH","告警"]`，定时任务用 `["家庭","定时","完成"]`。 |
 
 ---
 
@@ -51,7 +51,7 @@ Content-Type: application/json
 
 `title`：`✅ 已完成 · 整理 NAS 备份`
 `short`：`DEV · 用时 3 分 20 秒 · 备份已校验通过`
-`tags`：`["家庭","DSH","完成"]`
+`tags`：`["DEV","任务完成"]`
 
 ```markdown
 ## ✅ 任务完成
@@ -74,7 +74,7 @@ Content-Type: application/json
 
 `title`：`⏸ 等你回答 · 整理 NAS 备份`
 `short`：`DEV · 备份完成后是否删除 7 天前的快照？`
-`tags`：`["家庭","DSH","等待"]`
+`tags`：`["DEV","任务询问"]`
 
 ```markdown
 ## ⏸ 需要你回答
@@ -93,7 +93,7 @@ Content-Type: application/json
 
 `title`：`⏸ 等你授权 · bash`
 `short`：`DEV · bash 请求执行 rsync`
-`tags`：`["家庭","DSH","等待"]`
+`tags`：`["DEV","任务询问"]`
 
 ```markdown
 ## ⏸ 需要你授权

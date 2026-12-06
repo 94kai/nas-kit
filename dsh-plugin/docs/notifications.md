@@ -26,7 +26,7 @@ curl -sS -X POST "https://<uid>.max.ft07.com/v1/send" \
   "title": "✅ 已完成 · 整理 NAS 备份",
   "short": "DEV · 用时 3 分 20 秒 · 备份已校验通过",
   "desp": "## ✅ 任务完成\n\n备份已校验通过，共 31.6 GB。",
-  "tags": ["家庭", "DSH", "完成"]
+  "tags": ["DEV", "任务完成"]
 }
 JSON
 ```
@@ -40,7 +40,7 @@ JSON
 | `title` | 必填，单行，最多 100 字；前 20 字放结论。 |
 | `short` | 通知栏摘要，最多 200 字；不填时 App 自动从正文提取。 |
 | `desp` | GFM Markdown，最大 32 KB；不支持原始 HTML，图片只允许 `https://`。 |
-| `tags` | 最多 10 个、单个 32 字；项目统一按「环境/模块/级别」：`家庭`、`DSH`、`完成/等待/告警`。 |
+| `tags` | 最多 10 个、单个 32 字；任务提醒只用设备名和 `任务完成` 或 `任务询问`（含授权）。告警和定时任务见[模板文档](notifications-scmax.md)。 |
 
 正文里可以用 `scopen://top.fnaio.direct?session=…&sc.button=1` 放一个跳回 Android Agent 指定会话的按钮，写法见 [模板文档](notifications-scmax.md)。
 

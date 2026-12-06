@@ -29,11 +29,11 @@ App 前台/后台/切导航 ──POST /api/done-notify/presence──▶ 时间
 | 路径 | 说明 |
 | --- | --- |
 | `~/.scmax-key` | Server酱 Max 的 SendKey（`scx-<uid>-…`，0600）；也可用环境变量 `SERVERCHAN_SENDKEY`，环境变量优先 |
-| `.local/done-notify/config.json` | 可选：`{"device":"设备名","env":"家庭","base":"https://dsh.example.com/"}` |
+| `.local/done-notify/config.json` | 可选：`{"device":"设备名","base":"https://dsh.example.com/"}` |
 | `.local/done-notify/presence.json` | 前后台时间线（`{version:1, entries:[{at,state}]}`），目录 0700、文件 0600，只留 24 小时 |
 | `.local/done-notify/deliver.log` | 诊断日志：`presence` / `mark` / `ask` / `finish` 的判定与投递结果，不记消息正文和 SendKey |
 
-设备名默认读 accent 的实例名（`.local/data/accent/device.json`），没有 accent 时用 `config.json` 的 `device`，最后退回主机名。`env` 用于 Tag 的第一段（默认 `家庭`）；`base` 是可选的 DSH 根地址，填了就写进 `scopen` 按钮的 `base` 参数，不填时 Android 客户端用当前 Agent 入口。`config.json` 在被加载时读取，改完需要重载插件。
+设备名默认读 accent 的实例名（`.local/data/accent/device.json`），没有 accent 时用 `config.json` 的 `device`，最后退回主机名。`base` 是可选的 DSH 根地址，填了就写进 `scopen` 按钮的 `base` 参数，不填时 Android 客户端用当前 Agent 入口。`config.json` 在被加载时读取，改完需要重载插件。
 
 ## 接口
 
@@ -42,13 +42,13 @@ POST /api/done-notify/presence      # 登录态路由，X-Done-Notify: 1
 {"state":"foreground"|"background"} # → 204
 ```
 
-投递走 SCMax `POST https://<uid>.max.ft07.com/v1/send`，Bearer SendKey；成功 HTTP 200 且带 `pushid`/`message_id` 视为受理。失败重试一次，结果写进 `deliver.log`，不记录 SendKey 和正文。完成提醒每条带设备、会话标题、耗时、最后一条助手回复，以及一个 `scopen://top.fnaio.direct?session=…` 的「打开 DSH 会话」按钮；提问/授权各一条同类消息，Tag 分别为 `完成` 和 `等待`。
+投递走 SCMax `POST https://<uid>.max.ft07.com/v1/send`，Bearer SendKey；成功 HTTP 200 且带 `pushid`/`message_id` 视为受理。失败重试一次，结果写进 `deliver.log`，不记录 SendKey 和正文。完成提醒每条带设备、会话标题、耗时、最后一条助手回复，以及一个 `scopen://top.fnaio.direct?session=…` 的「打开 DSH 会话」按钮；提问和授权也各有对应的跳转按钮。
 
 消息模板：
 
-- 完成：`title` `✅ <设备> <耗时> <会话标题>`，`short` 为最后回复的纯文本摘要（最多 200 字），`tags` `[环境, DSH, 完成]`；
-- 提问：`title` `⏸ <设备> 等你回答 <会话标题>`，`short` 为问题纯文本，`tags` `[环境, DSH, 等待]`；
-- 授权：`title` `⏸ <设备> 等你授权 <工具名>`，`short` 为工具与理由摘要，`tags` `[环境, DSH, 等待]`。
+- 完成：`title` `✅ <设备> <耗时> <会话标题>`，`short` 为最后回复的纯文本摘要（最多 200 字），`tags` `[设备名, 任务完成]`；
+- 提问：`title` `⏸ <设备> 等你回答 <会话标题>`，`short` 为问题纯文本，`tags` `[设备名, 任务询问]`；
+- 授权：`title` `⏸ <设备> 等你授权 <工具名>`，`short` 为工具与理由摘要，`tags` `[设备名, 任务询问]`。
 
 耗时用紧凑单位：`45s`、`3m`、`2h15m`（超过一分钟不再显示秒，超过一小时保留分钟）。`desp` 先放独占段落的 `scopen` 按钮，再放完整回复 Markdown；回复超过 18 行或 1200 字时，末尾再重复一个同样的按钮，方便滑到底部直接点。上限 32 KB，超长按 UTF-8 字节截断并标记。`title` 100 字、`short` 200 字、`tags` 最多 10 个。
 

@@ -39,7 +39,7 @@
 - [会话深链（独立插件）](plugins/deep-link/README.md)：让 DSH 页面识别 `?session=…`，供 Android 客户端从 `dshagent://` 或 `scopen://` 跳到指定会话。
 - [文件（独立插件）](plugins/files/README.md)：左侧栏主目录文件管理器，独立的所有者文件接口，不向 Agent 暴露主目录操作工具。
 - [文件预览（独立插件）](plugins/file-preview/README.md)：原生右侧栏音频与视频播放、CSV 表格预览，视频经 Host 路由按 Range 分块读取；后续扩展其他文件类型。不随工具箱安装。
-- [任务完成提醒（独立插件）](plugins/done-notify/README.md)：App 不在前台时完成的一轮任务，以及任务中途的提问/授权等待，通过 Server酱 Max 推送一条 Markdown 消息（可带 `scopen` 跳回会话按钮）；前后台由 Android Agent（`android/`）0.11.11+ 上报，无心跳、无客户端脚本、无中继。
+- [任务完成提醒（独立插件）](plugins/done-notify/README.md)：App 不在前台时，通过 Server酱 Max 推送任务完成、提问或授权提醒；标签为设备名加「任务完成」或「任务询问」，可带 `scopen` 跳回会话按钮。前后台由 Android Agent（`android/`）0.11.11+ 上报，无心跳、无客户端脚本、无中继。
 - [旁边记（独立插件）](plugins/aside-note/README.md)：工作区/会话便笺、服务端持久化、原浏览器数据一次性合并与卸载前核对；2.0.0 起从工具箱抽出。
 - [手机截图贴入附件（独立插件）](plugins/shotdrop/README.md)：`@local/shotdrop`，接收 Android Agent（`android/` 0.13.0+）发来的系统截图，由打开的页面放进当前会话输入框的附件区，不自动发送；内存单槽、不落盘。
 - [右侧终端辅助按键](docs/features/terminal-touch-keys.md)：同包功能与本机内置终端扩展桥，DSH升级兼容限制。
