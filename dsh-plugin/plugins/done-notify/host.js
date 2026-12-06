@@ -146,6 +146,7 @@ const isLongContent = value => {
 function openButton(sessionId, label, icon, base) {
   const params = [
     `session=${encodeURIComponent(sessionId)}`,
+    'sc.component=top.fnaio.direct/top.fnaio.direct.AgentActivity',
     'sc.button=1',
     'sc.style=default',
     `sc.icon=${icon}`,
