@@ -136,6 +136,11 @@ const balancedFence = value => {
   }
   return value
 }
+/** 内容较长时在底部再放一个按钮，方便滑到底部后直接点。 */
+const isLongContent = value => {
+  const text = String(value ?? '')
+  return text.split(/\r?\n/).length > 18 || [...text].length > 1_200
+}
 
 /** 跳回 Android Agent 的指定会话；base 可选，不传时客户端用当前 Agent 入口。 */
 function openButton(sessionId, label, icon, base) {
@@ -154,9 +159,10 @@ function donePayload({ device, title, duration, answer, sessionId, base, env }) 
   const name = clip(title || '任务已完成', 80)
   const took = tookText(duration)
   const reply = answer === '' ? '_（无文字回复）_' : balancedFence(clipText(answer, 8_000))
-  const desp = `${openButton(sessionId, '打开 DSH 会话', 'external-link', base)}
+  const action = openButton(sessionId, '打开 DSH 会话', 'external-link', base)
+  const desp = `${action}
 
-${reply}`
+${reply}${isLongContent(reply) ? `\n\n${action}` : ''}`
   return {
     title: clip(`✅ ${device} ${took} ${name}`, 100),
     short: clip(answer === '' ? '任务已结束，无文字回复' : plainSummary(answer), 200),
@@ -168,11 +174,12 @@ ${reply}`
 function askPayload({ device, title, question, sessionId, base, env }) {
   const name = clip(title || '任务停下等你处理', 80)
   const text = question === '' ? '（没有可显示的问题）' : question
-  const desp = `${openButton(sessionId, '去回答', 'bell', base)}
+  const action = openButton(sessionId, '去回答', 'bell', base)
+  const desp = `${action}
 
 ## ⏸ 需要你回答
 
-**问题**：${text}`
+**问题**：${text}${isLongContent(text) ? `\n\n${action}` : ''}`
   return {
     title: clip(`⏸ ${device} 等你回答 ${name}`, 100),
     short: clip(plainSummary(text), 200),
@@ -183,12 +190,14 @@ function askPayload({ device, title, question, sessionId, base, env }) {
 
 function approvalPayload({ device, title, tool, reason, sessionId, base, env }) {
   const toolName = oneLine(tool) || '未知工具'
-  const desp = `${openButton(sessionId, '去授权', 'check', base)}
+  const detail = reason === '' ? '（未提供理由）' : reason
+  const action = openButton(sessionId, '去授权', 'check', base)
+  const desp = `${action}
 
 ## ⏸ 需要你授权
 
 **工具**：\`${toolName}\`
-**理由**：${reason === '' ? '（未提供理由）' : reason}`
+**理由**：${detail}${isLongContent(detail) ? `\n\n${action}` : ''}`
   return {
     title: clip(`⏸ ${device} 等你授权 ${toolName}`, 100),
     short: clip(plainSummary(`${oneLine(tool) || '未知工具'} 请求授权：${reason === '' ? '未提供理由' : reason}`), 200),
