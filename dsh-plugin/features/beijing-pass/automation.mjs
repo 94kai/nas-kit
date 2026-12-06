@@ -3,6 +3,9 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 
 const error = (message, status = 409) => Object.assign(new Error(message), { status });
 const statusOf = record => String(record.blztmc || record.statusName || record.stateName || '');
+const times = value => value == null || value === '' ? '未知' : `${value} 次`;
+export const formatPermitQuota = (used, remaining) => `已用 ${times(used)} · 剩余 ${times(remaining)}`;
+
 export function permitDate(value) {
   const match = String(value || '').match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:\D|$)/);
   if (!match) return '';
@@ -120,7 +123,11 @@ export class BeijingPassAutomation {
   }
 
   async notify(run, title, detail) {
-    const summary = [run.plate, run.applyDate, this.state.entryType === '01' ? '六环内' : '六环外'].filter(Boolean).join(' · ');
+    const summary = [
+      `车牌：${run.plate || '未查到'} · ${this.state.entryType === '01' ? '六环内' : '六环外'}`,
+      `申请生效日期：${run.applyDate}`,
+      `办理额度${run.status === 'submitted' ? '（提交前）' : ''}：${formatPermitQuota(run.usedTimes, run.remainingTimes)}`,
+    ];
     const result = await this.owner.sendNotification(title, summary, detail);
     run.notificationStatus = result.status;
     run.notificationError = result.error || '';
@@ -142,6 +149,8 @@ export class BeijingPassAutomation {
       const vehicle = this.state.vehicleId ? vehicles.find(item => String(item.vId) === this.state.vehicleId) : vehicles.length === 1 ? vehicles[0] : null;
       if (!vehicle) throw error(vehicles.length ? '请在自动申请设置中选择检测车辆' : '账号下未查询到车辆，无法自动申请');
       run.plate = vehicle.hphm;
+      run.usedTimes = vehicle.ybcs;
+      run.remainingTimes = vehicle.sycs;
       const decision = permitDecision(vehicle, applyDate);
       run.status = decision.kind;
       run.message = decision.reason;

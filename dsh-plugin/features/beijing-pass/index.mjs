@@ -2,7 +2,7 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { BeijingPassAutomation, permitDate, permitDecision } from './automation.mjs';
+import { BeijingPassAutomation, formatPermitQuota, permitDate, permitDecision } from './automation.mjs';
 
 const ROOT = '/api/modules/beijing-pass';
 const DEFAULTS = {
@@ -130,9 +130,7 @@ export class BeijingPassModule {
     this.monitorTimer.unref?.();
   }
 
-  findMonitoredRecord(data) {
-    const vehicles = data?.data?.bzclxx || [];
-    const vehicle = vehicles.find(item => String(item.vId) === String(this.monitor?.vehicleId)) || vehicles.find(item => item.hphm === this.monitor?.plate);
+  findMonitoredRecord(vehicle) {
     if (!vehicle) return null;
     const records = [...(vehicle.bzxx || []), ...(vehicle.ecbzxx || [])];
     return records.find(record => permitDate(record.jjrq || record.yxqs) === this.monitor.applyDate && (!record.jjzzl || String(record.jjzzl).padStart(2, '0') === this.monitor.entryType)) || null;
@@ -148,7 +146,13 @@ export class BeijingPassModule {
     this.monitor.nextPollAt = '';
     try {
       const result = await this.query();
-      const record = this.findMonitoredRecord(result.data);
+      const vehicles = result.data?.data?.bzclxx || [];
+      const vehicle = vehicles.find(item => String(item.vId) === String(this.monitor.vehicleId)) || vehicles.find(item => item.hphm === this.monitor.plate);
+      if (vehicle) {
+        this.monitor.usedTimes = vehicle.ybcs;
+        this.monitor.remainingTimes = vehicle.sycs;
+      }
+      const record = this.findMonitoredRecord(vehicle);
       if (record) {
         const status = String(record.blztmc || record.statusName || record.stateName || '状态未知');
         this.monitor.lastStatus = status;
@@ -179,7 +183,12 @@ export class BeijingPassModule {
     this.monitor.notificationStatus = 'sending';
     const stopped = this.monitor.status === 'stopped';
     const title = stopped ? '进京证审核查询超时' : `进京证审核：${this.monitor.lastStatus}`;
-    const summary = `${this.monitor.plate} · ${this.monitor.applyDate} · ${this.monitor.entryType === '01' ? '六环内' : '六环外'}`;
+    const validFrom = !stopped && /^(生效中|待生效|有效|审核通过|审批通过|办理成功|已办结)/.test(this.monitor.lastStatus) && permitDate(record?.yxqs) && record.yxqs;
+    const summary = [
+      `车牌：${this.monitor.plate || '未查到'} · ${this.monitor.entryType === '01' ? '六环内' : '六环外'}`,
+      validFrom ? `生效时间：${validFrom}` : `申请生效日期：${this.monitor.applyDate}`,
+      `办理额度：${formatPermitQuota(this.monitor.usedTimes, this.monitor.remainingTimes)}`,
+    ];
     const detail = stopped ? '暂未查到最终结果，请手动查询。' : record?.shsbyyms || record?.shsbyy || '';
     const result = await this.sendNotification(title, summary, detail);
     this.monitor.notificationStatus = result.status;
@@ -193,10 +202,12 @@ export class BeijingPassModule {
     const controller = new AbortController(); this.controllers.add(controller);
     const timer = setTimeout(() => controller.abort(), 12_000);
     try {
+      const notifiedAt = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'short' });
+      const lines = [`通知时间：${notifiedAt}`, ...summary, detail].filter(Boolean);
       const payload = {
         title: clip(title, 100),
-        short: clip([summary, detail].filter(Boolean).join(' · '), 200),
-        desp: clipBytes([summary, detail].filter(Boolean).join('\n\n'), 32 * 1024),
+        short: clip(lines.join(' · '), 200),
+        desp: clipBytes(lines.join('\n\n'), 32 * 1024),
         tags: ['进京证'],
       };
       const response = await fetch(`https://${uid}.max.ft07.com/v1/send`, {
