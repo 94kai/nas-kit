@@ -91,8 +91,6 @@ public class MainActivity extends Activity {
     private static final String STATE_WEB = "dsh.web";
     /** 推送/外部链接协议：dshagent://open?session=<会话 ID>[&base=<DSH 地址>]。 */
     private static final String DEEP_LINK_SCHEME = "dshagent";
-    /** Server酱 Max 的 scopen 链接也可能把参数放在 Intent data 里。 */
-    private static final String SCOPEN_SCHEME = "scopen";
     private static final Pattern DEEP_LINK_SESSION = Pattern.compile("session-[A-Za-z0-9-]{8,80}");
 
     // DSH requires JavaScript; no native JS bridge or TLS exceptions.
@@ -148,18 +146,11 @@ public class MainActivity extends Activity {
     private boolean handleDeepLink(Intent intent) {
         if (intent == null) return false;
         Uri data = intent.getData();
-        boolean fromDshAgent = data != null && DEEP_LINK_SCHEME.equals(data.getScheme()) && "open".equals(data.getHost());
-        boolean fromScopen = data != null && SCOPEN_SCHEME.equals(data.getScheme());
-        // scopen 正常走 extras；部分版本会把 scopen:// 原样作为 data，两种都解析。
-        String session = fromDshAgent || fromScopen ? data.getQueryParameter("session") : null;
-        if (session == null) session = intent.getStringExtra("session");
-        String base = fromDshAgent || fromScopen ? data.getQueryParameter("base") : null;
-        if (base == null || base.isEmpty()) base = decodeBase(intent.getStringExtra("base"));
-        if (fromScopen && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
-            notice("scopen: session=" + session + " base=" + base);
-        }
+        boolean fromData = data != null && DEEP_LINK_SCHEME.equals(data.getScheme()) && "open".equals(data.getHost());
+        String session = fromData ? data.getQueryParameter("session") : intent.getStringExtra("session");
+        String base = fromData ? data.getQueryParameter("base") : decodeBase(intent.getStringExtra("base"));
         if (session == null || !DEEP_LINK_SESSION.matcher(session).matches()) {
-            if (fromDshAgent || fromScopen) {
+            if (fromData) {
                 notice("链接里的会话地址无效");
                 return true;
             }
@@ -195,13 +186,7 @@ public class MainActivity extends Activity {
     /** scopen 链接可能把 base 作为已编码的 extra 传进来，两种形式都接受。 */
     private static String decodeBase(String value) {
         if (value == null) return null;
-        String decoded = value;
-        for (int i = 0; i < 2; i++) {
-            String next = Uri.decode(decoded);
-            if (next.equals(decoded)) break;
-            decoded = next;
-        }
-        return decoded;
+        return value.startsWith("http%3A") || value.startsWith("https%3A") ? Uri.decode(value) : value;
     }
 
     /**
