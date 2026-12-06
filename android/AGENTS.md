@@ -5,6 +5,7 @@ DSH 的 Android 客户端（WebView 宿主 + 原生聊天/下载），与同仓�
 - 界面统一中文；三个桌面入口共用一个安装包、一份应用数据和一套 WebView Cookie。
 - 0.12.0 起不再有飞牛 AIO / FN ID 入口逻辑，也没有构建期私有入口；网址完全由 App 内列表维护。
 - 不保存密码或 token；Cookie 只在 WebView 私有存储。日志和记录不写请求 URL、Cookie、Authorization 或正文。没有 JavaScript 原生桥，不跳过 TLS 校验。
+- `jot:background` / `jot:foreground` 是 Jot 入口向离开 / 恢复的当前服务版 Jot 文档派发的无数据 DOM 事件，不广播给其他入口或后台 WebView。
 - 下载/文件能力只使用系统选择器，不申请广泛存储、悬浮窗或麦克风权限。
 - 截图提示只读取 `Screenshots` 目录、20 秒内的系统截图，且只在用户点「添加到附件」时上传给当前 DSH（`@local/shotdrop`）；对应权限仅 `READ_MEDIA_IMAGES`（Android 12 及以下 `READ_EXTERNAL_STORAGE`，限 12L），不扩展到其他媒体或存储。
 - 私人构建产物、签名 key 与 Gradle 缓存放 `.local/`，已排除 Git。

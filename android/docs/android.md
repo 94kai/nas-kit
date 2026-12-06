@@ -33,6 +33,7 @@
 ## 页面保持
 
 - 同一入口里的每个链接各有一个常驻 WebView：切换链接时已加载的页面只暂停、不销毁，切回同一链接直接显示原页面；最多保留最近使用的 3 个，超出的后台页面会销毁并在切回时重新加载。
+- Jot 入口进入后台或切走一个 WebView 时，在暂停该页前向它发送 `window` 事件 `jot:background`；回到前台或切回保留的 WebView 时，恢复该页并发送 `jot:foreground`。只向带有 `data-jot-server` 标识的当前文档派发，供网页把同一次返回的焦点、可见性和原生通知合并成一次同步。事件不带内容，不注入原生桥。冷启动尚未加载的文档仍走网页自己的启动逻辑。
 - 折叠屏展开/合拢、深色模式等配置变化由 Activity 自己消化（`configChanges` 覆盖 orientation、screenSize、smallestScreenSize、screenLayout、density、uiMode、keyboardHidden），不重建 WebView，页面保持在原位置。
 - Activity 仍被系统回收重建时（低内存、后台被杀），先用 `WebView.saveState` 的历史恢复被回收前的页面地址，只有恢复不了才加载入口 URL；进程被彻底结束或任务从最近任务划掉后，整页仍会重新加载——Android 无法跨进程保留 DOM 和输入状态。
 

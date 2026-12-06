@@ -591,11 +591,11 @@ public class MainActivity extends Activity {
     /** 把页面切到前台；旧页面暂停但保留，切回来直接复用。 */
     private void attachPage(WebView page, String entry) {
         if (web == page) { trimPages(); return; }
-        if (web != null) { web.onPause(); content.removeView(web); }
+        if (web != null) { pauseCurrentPage(); content.removeView(web); }
         content.addView(page, 0, new FrameLayout.LayoutParams(-1, -1));
         web = page;
         downloads.bind(page);
-        page.onResume();
+        resumeCurrentPage();
         if (page.getUrl() != null) downloads.pageFinished(page.getUrl());
         syncPresence();
         trimPages();
@@ -994,12 +994,30 @@ public class MainActivity extends Activity {
             fileCallback.onReceiveValue(pickedFiles(result, data)); fileCallback = null;
         }
     }
+    private void notifyJotVisibility(boolean foreground) {
+        if (active && jotEntry()) {
+            String event = foreground ? "jot:foreground" : "jot:background";
+            web.evaluateJavascript("if (document.documentElement && document.documentElement.hasAttribute('data-jot-server')) "
+                    + "window.dispatchEvent(new Event('" + event + "'));", null);
+        }
+    }
+
+    private void pauseCurrentPage() {
+        notifyJotVisibility(false);
+        web.onPause();
+    }
+
+    private void resumeCurrentPage() {
+        web.onResume();
+        notifyJotVisibility(true);
+    }
+
     @Override protected void onResume() {
-        super.onResume(); active = true; web.onResume(); downloads.resume(); syncPresence(); startShotHints();
+        super.onResume(); active = true; resumeCurrentPage(); downloads.resume(); syncPresence(); startShotHints();
     }
     @Override protected void onPause() {
-        stopShotHints(); dropPresence(); active = false;
-        CookieManager.getInstance().flush(); downloads.pause(); web.onPause(); super.onPause();
+        stopShotHints(); dropPresence(); pauseCurrentPage(); active = false;
+        CookieManager.getInstance().flush(); downloads.pause(); super.onPause();
     }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
