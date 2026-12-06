@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Session deep link",
+    "description": "Let the DSH page recognize ?session=… so the Android client can jump to a specific session from a push."
+  }
+}
