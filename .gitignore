@@ -3,3 +3,6 @@ AGENTS.local.md
 
 # 本机私有运维脚本与数据
 .local/
+
+# 会话附件缓存
+.dsh-im/

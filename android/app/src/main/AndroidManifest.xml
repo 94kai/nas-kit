@@ -15,6 +15,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 推送/外部链接用：dshagent://open?session=<会话 ID>[&base=<DSH 地址>] -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dshagent" android:host="open" />
+            </intent-filter>
         </activity>
         <activity android:name=".VoiceChatActivity" android:exported="true" android:launchMode="singleTask" android:taskAffinity="top.fnaio.direct.voice" android:label="聊天" android:icon="@mipmap/ic_entry_chat" android:roundIcon="@mipmap/ic_entry_chat" android:windowSoftInputMode="adjustResize">
             <intent-filter>

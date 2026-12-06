@@ -19,7 +19,8 @@
 - 页面保持：折叠屏展开/合拢等配置变化不重建 WebView；Activity 被系统回收重建时优先回到被回收前的页面地址（进程被彻底结束仍会重新加载整页）。
 - 返回键和 Android 13+ 返回手势：先收起菜单 → 网页后退 → 第一页确认退出。
 - 下载：系统「另存为」、网页 blob/data 导出、原生下载管理（最近 100 条、进度、取消、打开、分享、APK 安装）；单文件 256 MiB。
-- 前后台上报：`onResume` / `onPause` / 切导航时向当前 DSH 报一次 `POST /api/done-notify/presence`，供「任务完成微信提醒」判断；未装插件返回 404 时忽略。
+- 前后台上报：`onResume` / `onPause` / 切导航时向当前 DSH 报一次 `POST /api/done-notify/presence`，供「任务完成提醒」判断；未装插件返回 404 时忽略。
+- 深链：`dshagent://open?session=<会话 ID>` 打开 Agent 入口并定位到该会话，供推送或外部链接使用；需要 DSH 侧安装 `@local/dsh-deep-link`。
 - 聊天入口支持文字、图片、文件发送与本地记录、补收；助手消息按常用 Markdown 原生渲染。
 - 截图提示（0.13.0+）：Agent 入口里 20 秒内的系统截图在顶部弹卡片，点「添加到附件」直接进入当前 DSH 会话输入框的附件区（需 DSH 侧独立插件 `@local/shotdrop`）。
 

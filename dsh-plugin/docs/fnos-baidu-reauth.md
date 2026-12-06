@@ -2,7 +2,7 @@
 
 ## 背景
 
-飞牛「备份」里的「备份百度网盘」任务（`user_tasks.id=563090048`，周一 16:00）走百度网盘 OAuth。refresh_token 失效后每次运行报 `84934746`（前端 `isAuthExpired`），只能人工在界面重新授权；周报由工具箱「定时任务」里的 `backup-baidu-notify` 每周一 20:00 推到飞书。
+飞牛「备份」里的「备份百度网盘」任务（`user_tasks.id=563090048`，周一 16:00）走百度网盘 OAuth。refresh_token 失效后每次运行报 `84934746`（前端 `isAuthExpired`），只能人工在界面重新授权；周报由工具箱「定时任务」里的 `backup-baidu-notify` 每周一 20:00 推到 Server酱 Max。
 
 ## 前端到底怎么触发授权
 
@@ -23,7 +23,7 @@
 ## 网络约束（决定在哪台机器跑）
 
 - **本机（10.37.64.x）到不了百度**：DNS 把 `openapi.baidu.com`、`pan.baidu.com`、`www.baidu.com` 全解析到 ULA `fdbd:dc01:16::90`，v4/v6 均超时。本机 DSH 的浏览器打不开授权页（已实测 `ERR_CONNECTION_TIMED_OUT`）。
-- **NAS 到百度全通**（v4/v6 均 200）。所以浏览器自动化必须在 **NAS 上的 DSH**（`dsh.xuekai.top:8888`，profile `web`，已装 `@restregular/dsh-visual-browser`）里跑；飞书通知直接用 NAS 的 `~/.feishu-webhook`。
+- **NAS 到百度全通**（v4/v6 均 200）。所以浏览器自动化必须在 **NAS 上的 DSH**（`dsh.xuekai.top:8888`，profile `web`，已装 `@restregular/dsh-visual-browser`）里跑；SCMax 通知直接用 NAS 的 `~/.scmax-key`。
 
 ## 怎么跑：CDP 遥控 NAS 上的无头 Chrome（零 NAS token）
 
@@ -31,7 +31,7 @@
 
 - Chrome：`~/tools/visual-browser-chrome/opt/google/chrome/chrome`（与 DSH 浏览器插件同一个二进制，profile 独立：`~/.local/share/fnos-reauth/chrome-profile`，飞牛「保持登录」与百度登录态都留在里面）。监听 `127.0.0.1:9333`，仅 NAS 本机；脚本首次调用自动拉起。
 - 飞牛凭据：`~/.local/share/fnos-reauth/config.json`（0600，`{"user","pass"}`），只在会话过期落到登录页时用。
-- 子命令：`check`（只检测，取消退出）；`reauth [--notify]`（检测 → 失效才授权 → 要扫码就截图到 `/tmp/fnos-reauth-qr-*.png` 并飞书叫人、最多等 15 分钟 → 点确认 → 成败都飞书）；另有 nav/text/find/clicktext/fill/shot/eval 等单步指令供排障。
+- 子命令：`check`（只检测，取消退出）；`reauth [--notify]`（检测 → 失效才授权 → 要扫码就截图到 `/tmp/fnos-reauth-qr-*.png` 并 SCMax 叫人、最多等 15 分钟 → 点确认 → 成败都发 SCMax）；另有 nav/text/find/clicktext/fill/shot/eval 等单步指令供排障。
 - **检测依据**：编辑器「备份目的地位置」显示「第三方授权信息失效」= 失效；显示账号名与容量 = 正常。卡片上的「重新授权」不能用——它反映上一次运行的错误码，要等下次备份成功才消失。
 
 ## 定时任务（建在本机 DSH）
@@ -52,5 +52,5 @@
 
 - 本机浏览器：登录 fnOS → 备份 → 两处「重新授权」→ 新标签 openapi.baidu.com，因本机网络被拒止步。
 - NAS 无头 Chrome：同流程走通；百度扫码（人工）后目的地显示「音樂V純粹 1.27 TB / 2 TB」，`storages` 表旧授权行被替换（create_time 23:29:06），点「确认」。
-- `check` 与 `reauth --notify` 各跑一次通过，飞书已收到「授权正常」；定时任务已建。
-- 未验证：百度登录态能保留多久（过期时巡检会发飞书叫人扫码，二维码在本机 DSH 会话里）。
+- `check` 与 `reauth --notify` 各跑一次通过，SCMax 已收到「授权正常」；定时任务已建。
+- 未验证：百度登录态能保留多久（过期时巡检会发 SCMax 叫人扫码，二维码在本机 DSH 会话里）。

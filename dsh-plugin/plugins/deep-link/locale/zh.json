@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "会话深链",
+    "description": "让 DSH 页面识别 ?session=…，供 Android 客户端从推送跳到指定会话"
+  }
+}

@@ -55,6 +55,17 @@
 - `javascript:`、`file:`、`intent:` 等不通过原生链接路由启动；不会把 Cookie 或 Authorization 附加到外部 Intent。
 - 返回键与 Android 13+ 返回手势：先收起菜单 → 网页有历史则后退 → 第一页确认退出。
 
+## 深链打开会话
+
+推送或外部链接可以用 `dshagent://open?session=<会话 ID>[&base=<URL 编码的 DSH 地址>]` 打开 Agent 入口并定位会话：
+
+- 不带 `base` 时使用当前选中的 Agent 链接，`session` 参数会追加到该地址的查询串（保留已有 `token` 等参数）；
+- 带 `base` 时使用它作为本次打开的 DSH 地址，不修改已保存的链接列表；
+- 目标 DSH 的页面已经加载过时，直接调用页面里的插件切换会话，不整页刷新；页面里没有该插件时才回退到加载 URL；
+- 会话由 DSH 侧独立插件 `@local/dsh-deep-link` 从页面的 `?session=` 参数读出后调用 `uiWorkspace.openSession` 打开；没装插件时只会打开 DSH 首页。
+- 只接受 `session-` 开头、8–80 位字母数字与连字符的会话 ID；地址必须是原有规则允许的 HTTP(S) 无凭据地址。
+- 也支持 Server酱 的 `scopen://top.fnaio.direct?session=…&base=…`：参数作为 Intent extras 传入，配合 Server酱 的「应用拉起白名单」可在推送到达时零点击直接打开。
+
 ## 下载与文件
 
 - 普通 HTTPS 文件：接管 DownloadListener，弹出系统「另存为」，从当前 URL 的 WebView Cookie 获取鉴权；仅限当前服务的挂载路径，最多跟随 5 次同服务重定向。
@@ -65,7 +76,7 @@
 
 ## 前后台上报
 
-Agent / 工具箱入口在 `onResume`、`onPause` 和切导航时，向当前网址对应的 DSH 各报一次前台/后台（`POST /api/done-notify/presence`，带该地址现有的 WebView Cookie，5 秒超时、失败不重试）。它只服务于「任务完成微信提醒」：DSH 侧据此判断任务是否在 App 前台发起、结束时是否已离开。没装对应插件时服务端返回 404，App 照常工作，两者不构成依赖；上报内容不含会话、页面或消息内容。
+Agent / 工具箱入口在 `onResume`、`onPause` 和切导航时，向当前网址对应的 DSH 各报一次前台/后台（`POST /api/done-notify/presence`，带该地址现有的 WebView Cookie，5 秒超时、失败不重试）。它只服务于「任务完成提醒」：DSH 侧据此判断任务是否在 App 前台发起、结束时是否已离开。没装对应插件时服务端返回 404，App 照常工作，两者不构成依赖；上报内容不含会话、页面或消息内容。
 
 ## 截图提示（Agent 入口）
 

@@ -11,7 +11,7 @@
 
 ## 现有功能
 
-- **进京证**：状态查询、手动办理、监控和飞书群机器人提醒；设置方法见[进京证文档](docs/features/beijing-pass.md)。
+- **进京证**：状态查询、手动办理、监控和 Server酱 Max 手机提醒；设置方法见[进京证文档](docs/features/beijing-pass.md)。
 - **健康**：健康时间线、人员/指标配置、记录编辑、对比和Excel导出。
 - **原生终端增强**：仅从工具箱入口打开当前会话的DSH原生终端；Esc、36px高单方向按钮、Ctrl+C及软键盘避让。属于当前插件，不再单独安装；内置兼容桥的升级限制见[终端按键文档](docs/features/terminal-touch-keys.md)。
 - **工具箱终端**：打开DSH原生终端，左侧独立入口已移除；旧轻量快照终端已移除，已有tmux会话和本机配置数据保留。不自动执行命令。
@@ -40,7 +40,7 @@
 - [plugins/files](plugins/files/README.md)：`@local/files`，左侧栏「文件」；浏览主目录、切换隐藏文件、收藏目录、打开文档和媒体，以及移动、重命名和删除。
 - [plugins/file-preview](plugins/file-preview/README.md)：`@local/file-preview`，给 DSH 原生右侧栏的文件预览加文件类型渲染器；音频与视频文件可直接播放（视频按 Range 分块流式读取），后续扩展其他文件类型。
 
-- [plugins/done-notify](plugins/done-notify/README.md)：`@local/done-notify`，手机 App 离开前台后推送完成提醒，使用一张飞书 Markdown 卡片展示本轮最后一条助手回复。
+- [plugins/done-notify](plugins/done-notify/README.md)：`@local/done-notify`，手机 App 离开前台后通过 Server酱 Max 推送完成提醒，Markdown 展示本轮最后一条助手回复，并带跳回会话的按钮。
 - [plugins/quick-chat](plugins/quick-chat/README.md)：`@local/dsh-quick-chat`，在 DSH Web 用侧栏顶部「新建会话」或原生新建快捷键，到可配置的固定工作区新开临时问答。
 
 这些包不进工具箱的 `package.json` 导出、`files` 清单和 `scripts/build.mjs` 构建；装了工具箱不等于装了它们，反之亦然。
@@ -99,7 +99,7 @@ Key、token 等未来私密配置也放在忽略的本地文件中并仅由 Host
 - [AGENTS 开发索引](AGENTS.md)：后续 Agent 的最小入口。
 - [架构](docs/architecture.md) · [新增功能流程](docs/development.md)
 - [安全与隐私](docs/security-privacy.md) · [手机适配规范](docs/mobile.md)
-- [飞书通知指南](docs/notifications.md)：在同一个文件里配置 Webhook 和可选艾特对象、给用户发通知及排查投递。
+- [Server酱 Max 通知指南](docs/notifications.md)：配置 `~/.scmax-key`、给用户发通知及排查投递；模板见[消息模板](docs/notifications-scmax.md)。
 - [快捷访问](docs/features/shortcuts.md) · [测速](docs/features/network-speed.md) · [出门清单](docs/features/outing-checklist.md)
 - [功能文档模板](docs/features/_template.md)：新增功能时记录数据、API、重要决策、生命周期和实际验证结果。
 

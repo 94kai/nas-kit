@@ -11,7 +11,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 把 App 的前后台状态上报给当前导航对应的 DSH，供「任务完成微信提醒」判断：
+ * 把 App 的前后台状态上报给当前导航对应的 DSH，供「任务完成提醒」判断：
  * 只有在前台时发起的任务、且结束时不在了，DSH 才会推微信。
  *
  * 只在 onResume / onPause / 切导航时各发一次，不轮询；失败不重试，下一次切换会重新上报。

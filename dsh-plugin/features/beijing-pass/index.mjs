@@ -11,14 +11,29 @@ const DEFAULTS = {
   stateAuth: '',
   ssoAuth: ''
 };
-const FEISHU_WEBHOOK_FILE = path.join(homedir(), '.feishu-webhook');
-const FEISHU_WEBHOOK = /^https:\/\/open\.(?:feishu\.cn|larksuite\.com|larkoffice\.com)\/open-apis\/bot\/v2\/hook\/[\w-]+$/;
+const SCMAX_KEY_FILE = path.join(homedir(), '.scmax-key');
+const SCMAX_KEY = /^scx-(\d+)-[A-Za-z0-9]{20,}$/;
 const POLL_INTERVAL_MS = 60_000;
 const MAX_POLL_ATTEMPTS = 15;
 const USER_AGENT = 'Mozilla/5.0 (Linux; Android 16; V2436A Build/BP2A.250605.031.A3_V000L1; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/151.0.7922.200 Mobile Safari/537.36 uni-app Html5Plus/1.0 (Immersed/38.153847)';
 const SOURCE = '99c4g1a438jgf412sa3xvckd43256h7g';
 
 function httpError(message, status = 400) { return Object.assign(new Error(message), { status }); }
+const oneLine = value => String(value ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+const clip = (value, max) => {
+  const chars = [...oneLine(value)];
+  return chars.length <= max ? chars.join('') : `${chars.slice(0, max - 1).join('')}…`;
+};
+const clipBytes = (value, max) => {
+  if (Buffer.byteLength(value, 'utf8') <= max) return value;
+  const suffix = '\n\n…（内容超长，已截断）';
+  let out = '';
+  for (const char of value) {
+    if (Buffer.byteLength(out + char + suffix, 'utf8') > max) break;
+    out += char;
+  }
+  return out + suffix;
+};
 export class BeijingPassModule {
   constructor({ dataDir }) {
     this.dir = path.join(dataDir, 'beijing-pass');
@@ -76,22 +91,23 @@ export class BeijingPassModule {
     res.end(body); return true;
   }
 
-  readFeishuConfig() {
+  readScmaxKey() {
     try {
-      const [webhook, name, openId] = readFileSync(FEISHU_WEBHOOK_FILE, 'utf8').split(/\r?\n/, 3).map(line => line.trim());
-      if (FEISHU_WEBHOOK.test(webhook)) return { webhook, name, openId };
+      const key = (process.env.SERVERCHAN_SENDKEY ?? '').trim() || readFileSync(SCMAX_KEY_FILE, 'utf8').trim();
+      const match = SCMAX_KEY.exec(key);
+      if (match) return { key, uid: match[1] };
     } catch {}
-    return { webhook: '' };
+    return { key: '' };
   }
 
-  get feishuWebhook() {
-    return this.readFeishuConfig().webhook;
+  get scmaxConfigured() {
+    return Boolean(this.readScmaxKey().key);
   }
 
   publicConfig() {
     const { stateUrl, stateAuth, ssoUrl, ssoAuth } = this.config;
     const automation = this.automation.publicState();
-    return { stateUrl, ssoUrl, configured: {stateAuth:Boolean(stateAuth),ssoAuth:Boolean(ssoAuth),feishuWebhook:automation.notificationConfigured}, meta: this.meta, monitor: this.publicMonitor(), automation };
+    return { stateUrl, ssoUrl, configured: {stateAuth:Boolean(stateAuth),ssoAuth:Boolean(ssoAuth),scmax:automation.notificationConfigured}, meta: this.meta, monitor: this.publicMonitor(), automation };
   }
 
   publicMonitor() {
@@ -172,22 +188,29 @@ export class BeijingPassModule {
   }
 
   async sendNotification(title, details) {
-    const { webhook, name, openId } = this.readFeishuConfig();
-    if (!webhook) return { status: 'not-configured', error: '未在 ~/.feishu-webhook 配置有效的飞书 Webhook' };
+    const { key, uid } = this.readScmaxKey();
+    if (!key) return { status: 'not-configured', error: '未在 ~/.scmax-key 配置有效的 Server酱 Max SendKey' };
     if(this.closed) throw httpError('功能正在卸载',503);
     const controller = new AbortController(); this.controllers.add(controller);
     const timer = setTimeout(() => controller.abort(), 12_000);
     try {
-      const mention = name && /^ou_[\w-]+$/.test(openId ?? '')
-        ? `<at user_id="${openId}">${name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</at> ` : '';
-      const text = Buffer.from(`${mention}${title}\n\n${details}`).subarray(0, 4096).toString('utf8').replace(/\uFFFD$/, '');
-      const response = await fetch(webhook, { method: 'POST', signal: controller.signal, redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ msg_type: 'text', content: { text } }) });
-      if (!response.ok) return { status: 'failed', error: `飞书推送失败：HTTP ${response.status}` };
+      const payload = {
+        title: clip(title, 100),
+        short: clip(title, 200),
+        desp: clipBytes(`## ${title}\n\n${details}`, 32 * 1024),
+        tags: ['家庭', '进京证', this.monitor?.status === 'completed' ? '完成' : '告警'],
+      };
+      const response = await fetch(`https://${uid}.max.ft07.com/v1/send`, {
+        method: 'POST', signal: controller.signal, redirect: 'error',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) return { status: 'failed', error: `SCMax 推送失败：HTTP ${response.status}` };
       const data = await response.json();
-      if (data?.code !== 0) return { status: 'failed', error: `飞书推送失败：错误码 ${Number.isInteger(data?.code) ? data.code : '未知'}` };
+      if (!data?.pushid) return { status: 'failed', error: 'SCMax 推送失败：响应缺少 pushid' };
       return { status: 'sent' };
     } catch (cause) {
-      const message = `飞书推送失败：${cause.name === 'AbortError' ? (this.closed ? '请求取消' : '请求超时') : '连接失败或响应无效'}`;
+      const message = `SCMax 推送失败：${cause.name === 'AbortError' ? (this.closed ? '请求取消' : '请求超时') : '连接失败或响应无效'}`;
       console.error(message);
       return { status: 'failed', error: message };
     } finally { clearTimeout(timer); this.controllers.delete(controller); }

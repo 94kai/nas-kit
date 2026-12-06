@@ -6,7 +6,7 @@
 
 - 入口：工具箱首页卡片与主面板 `pocket-kit.cron`，由 `features/utilities/client.js` 装配（第四个 utility 视图）；Host 条目 `pocket-kit-cron`，子路径 `@local/pocket-kit/cron`。
 - Host 关闭时页面仍在，请求返回 503；页面不缓存任务列表，每次打开重新读取。
-- 自带一条任务 `backup-baidu-notify`：每周一 20:00 把飞牛「备份百度网盘」最近一次结果推到飞书群，脚本在 `jobs/backup_baidu_notify.py`（只读飞牛备份数据库，通知渠道与 done-notify 共用 `~/.feishu-webhook`）。
+- 自带一条任务 `backup-baidu-notify`：每周一 20:00 把飞牛「备份百度网盘」最近一次结果推到 Server酱 Max，脚本在 `jobs/backup_baidu_notify.py`（只读飞牛备份数据库，通知渠道与 done-notify 共用 `~/.scmax-key`）。
 
 ## API 与行为
 
@@ -32,7 +32,7 @@ crontab 由任务列表**整个覆盖**生成：固定头部（`SHELL=/bin/sh`�
 
 - `.local/data/cron/jobs.json`：`{version:1,jobs:[{name,schedule,command,enabled,createdAt,updatedAt}]}`，目录 0700、文件 0600，临时文件 + rename 原子写。它不在 `files` 清单里，不进安装包，不入 Git。
 - `.local/data/cron/cron.log`：所有任务（含手动运行）的输出，手动运行会加一行带时间、退出码和用时的头。日志可能包含任务自身的输出，页面只回显末尾有限行。
-- 命令里不要写凭据；需要凭据的任务自己去读运行用户的私有文件（如 `~/.feishu-webhook`），页面和 API 原样显示命令，不做脱敏。
+- 命令里不要写凭据；需要凭据的任务自己去读运行用户的私有文件（如 `~/.scmax-key`），页面和 API 原样显示命令，不做脱敏。
 
 ## 重要决策
 

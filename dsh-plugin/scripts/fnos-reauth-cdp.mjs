@@ -3,13 +3,13 @@
 // 零依赖：Node ≥ 22 自带 WebSocket 与 fetch。每次调用一条子命令，活动标签页记在 state.json，
 // 截图写成 NAS 上的 PNG；可从远端用 nas.sh 一条一条发指令，也可用 reauth 一键跑完。
 //
-//   reauth [--notify]           一键：检测授权状态；失效才走授权；要扫码就截图(+飞书叫人)并等待；成败可通知
+//   reauth [--notify]           一键：检测授权状态；失效才走授权；要扫码就截图(+SCMax 叫人)并等待；成败可通知
 //   check                       只检测：打开备份 → 编辑器 → 看「备份目的地位置」是否显示授权失效 → 取消退出
 //   ensure                      127.0.0.1:9333 没有 Chrome 就拉起一个（独立 profile，cookie 可跨周保留）
 //   targets / nav <url> / use <url子串>
 //   text [max] / find <文字> / clicktext <文字> / click <x> <y> / fill <placeholder> <值> / key <Enter|Tab|Escape>
 //   waittext <文字> [ms] / waiturl <子串> [ms] / sleep <ms> / shot <png路径> / eval <js>
-//   notify <文字>               用 ~/.feishu-webhook 发飞书文本（艾特配置的人）
+//   notify <文字>               用 ~/.scmax-key 发 Server酱 Max 消息
 //
 // 飞牛登录凭据（会话过期时自助登录）放 ~/.local/share/fnos-reauth/config.json：{"user":"...","pass":"..."}，0600。
 // 环境变量可覆盖：REAUTH_PORT、REAUTH_CHROME、REAUTH_DIR。
@@ -130,12 +130,18 @@ async function waitText(cdp, s, text, timeout = 15000) {
 }
 async function shot(cdp, s, file) { const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' }, s); writeFileSync(file, Buffer.from(data, 'base64')); return file; }
 async function notifyUser(text) {
-  const [webhook, name, openId] = readFileSync(path.join(homedir(), '.feishu-webhook'), 'utf8').split(/\r?\n/, 3).map(l => l.trim());
-  if (!/^https:\/\/open\.(?:feishu\.cn|larksuite\.com|larkoffice\.com)\/open-apis\/bot\/v2\/hook\/[\w-]+$/.test(webhook || '')) throw new Error('~/.feishu-webhook 无效');
-  const at = name && /^ou_[\w-]+$/.test(openId ?? '') ? `<at user_id="${openId}">${name}</at> ` : '';
-  const r = await fetch(webhook, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ msg_type: 'text', content: { text: at + text } }), signal: AbortSignal.timeout(10000) });
+  const key = readFileSync(path.join(homedir(), '.scmax-key'), 'utf8').trim();
+  const match = /^scx-(\d+)-[A-Za-z0-9]{20,}$/.exec(key);
+  if (!match) throw new Error('~/.scmax-key 无效');
+  const short = text.length <= 200 ? text : `${text.slice(0, 199)}…`;
+  const r = await fetch(`https://${match[1]}.max.ft07.com/v1/send`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    body: JSON.stringify({ title: '飞牛 · 百度网盘重新授权', short, desp: text, tags: ['家庭', '飞牛', '提醒'] }),
+    signal: AbortSignal.timeout(10000),
+  });
   const body = await r.json().catch(() => ({}));
-  if (!r.ok || body.code !== 0) throw new Error(`飞书返回 HTTP ${r.status} code=${body.code}`);
+  if (!r.ok || !body.pushid) throw new Error(`SCMax 返回 HTTP ${r.status}`);
 }
 const KEYS = { Enter: [13, 'Enter'], Tab: [9, 'Tab'], Escape: [27, 'Escape'] };
 

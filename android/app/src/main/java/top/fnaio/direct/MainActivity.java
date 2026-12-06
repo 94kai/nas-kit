@@ -47,6 +47,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -88,6 +89,9 @@ public class MainActivity extends Activity {
     private static final int MAX_PAGES = 3;
     /** Activity 因折叠屏换形态或系统回收而重建时，WebView 历史与当前页面的保存键。 */
     private static final String STATE_WEB = "dsh.web";
+    /** 推送/外部链接协议：dshagent://open?session=<会话 ID>[&base=<DSH 地址>]。 */
+    private static final String DEEP_LINK_SCHEME = "dshagent";
+    private static final Pattern DEEP_LINK_SESSION = Pattern.compile("session-[A-Za-z0-9-]{8,80}");
 
     // DSH requires JavaScript; no native JS bridge or TLS exceptions.
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
@@ -122,8 +126,98 @@ public class MainActivity extends Activity {
         try {
             initializeRoute();
             updateBallDots();
-            if (!restoreTarget(saved)) openTarget();
-        } catch (IllegalArgumentException e) { showEntryList(); }
+            if (!handleDeepLink(getIntent()) && !restoreTarget(saved)) openTarget();
+        } catch (IllegalArgumentException e) {
+            if (!handleDeepLink(getIntent())) showEntryList();
+        }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleDeepLink(intent);
+    }
+
+    /**
+     * 处理 dshagent://open?session=<会话 ID>[&base=<DSH 地址>]。
+     * 不带 base 时用当前选中的 Agent 链接；会话由 DSH 页面的 deep-link 客户端插件打开。
+     * 识别到该协议就返回 true，调用方不再走默认入口。
+     */
+    private boolean handleDeepLink(Intent intent) {
+        if (intent == null) return false;
+        Uri data = intent.getData();
+        boolean fromData = data != null && DEEP_LINK_SCHEME.equals(data.getScheme()) && "open".equals(data.getHost());
+        String session = fromData ? data.getQueryParameter("session") : intent.getStringExtra("session");
+        String base = fromData ? data.getQueryParameter("base") : decodeBase(intent.getStringExtra("base"));
+        if (session == null || !DEEP_LINK_SESSION.matcher(session).matches()) {
+            if (fromData) {
+                notice("链接里的会话地址无效");
+                return true;
+            }
+            return false;
+        }
+        if (base == null || base.isEmpty()) base = activeEntryUrl();
+        if (base == null || base.isEmpty()) {
+            notice("还没有配置 DSH 地址，无法打开会话");
+            return true;
+        }
+        try {
+            AccessRoute target = new AccessRoute(base);
+            route = target;
+            String url = deepLinkUrl(target.entry(), session);
+            WebView page = pages.get(target.entry());
+            if (page == null) {
+                page = createPage();
+                pages.put(target.entry(), page);
+                pageEntries.put(page, target.entry());
+                attachPage(page, target.entry());
+                page.loadUrl(url);
+            } else {
+                attachPage(page, target.entry());
+                openSessionInPage(page, session, url);
+            }
+            updateBallDots();
+        } catch (IllegalArgumentException e) {
+            notice("链接里的 DSH 地址无效");
+        }
+        return true;
+    }
+
+    /** scopen 链接可能把 base 作为已编码的 extra 传进来，两种形式都接受。 */
+    private static String decodeBase(String value) {
+        if (value == null) return null;
+        return value.startsWith("http%3A") || value.startsWith("https%3A") ? Uri.decode(value) : value;
+    }
+
+    /**
+     * 保留入口地址的其他查询参数，去掉 token 和旧 session，再追加本次会话。
+     * DSH 带 token 的地址会 303 到 ./ 并丢掉全部查询参数，session 必须在登录后另行附加。
+     */
+    private static String deepLinkUrl(String url, String session) {
+        Uri uri = Uri.parse(url);
+        Uri.Builder builder = new Uri.Builder()
+            .scheme(uri.getScheme())
+            .encodedAuthority(uri.getEncodedAuthority())
+            .encodedPath(uri.getEncodedPath());
+        for (String name : uri.getQueryParameterNames()) {
+            if ("token".equalsIgnoreCase(name) || "session".equalsIgnoreCase(name)) continue;
+            for (String value : uri.getQueryParameters(name)) builder.appendQueryParameter(name, value);
+        }
+        builder.appendQueryParameter("session", session);
+        return builder.build().toString();
+    }
+
+    /**
+     * 目标 DSH 的页面已经加载过时，优先用页面里的插件切换会话，避免整页刷新；
+     * 插件不在（旧页面或不是 DSH）时再走加载 URL 的兜底。
+     */
+    private void openSessionInPage(WebView page, String session, String url) {
+        String js = "(function(){try{return window.__DSH_DEEP_LINK_OPEN__"
+            + " ? String(window.__DSH_DEEP_LINK_OPEN__(" + JSONObject.quote(session) + ")) : 'missing';}"
+            + "catch(e){return 'error';}})()";
+        page.evaluateJavascript(js, value -> {
+            if (!"\"true\"".equals(value)) page.loadUrl(url);
+        });
     }
 
     /**

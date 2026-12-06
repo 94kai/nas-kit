@@ -1,0 +1,31 @@
+{
+  "name": "@local/dsh-deep-link",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "让 DSH 页面识别 ?session=<会话 ID>，供 Android 客户端的 dshagent:// 深链打开指定会话",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "locale/*.json"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
+    }
+  }
+}

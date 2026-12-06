@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-deep-link
+      name: '@local/dsh-deep-link'

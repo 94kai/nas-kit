@@ -1,5 +1,5 @@
 // 任务完成提醒：记录 App 前后台时间线，判断这一轮任务是否在 App 前台时发起、结束时是否已离开前台，
-// 需要时直接推飞书群自定义机器人 webhook。只做 Host 半边；前后台由 Android App 上报。
+// 需要时直接推 Server酱 Max（SCMax）。只做 Host 半边；前后台由 Android App 上报。
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,10 +16,10 @@ const BACKGROUND_SHIFT_MS = 5_000
 const SETTLE_MS = 4_000
 /** 投递失败时重试一次。 */
 const RETRY_MS = 2_000
-const MARKDOWN_MAX_BYTES = 4_096
-const WEBHOOK_TIMEOUT_MS = 10_000
-const FEISHU_WEBHOOK_FILE = join(homedir(), '.feishu-webhook')
-const FEISHU_WEBHOOK = /^https:\/\/open\.(?:feishu\.cn|larksuite\.com|larkoffice\.com)\/open-apis\/bot\/v2\/hook\/[\w-]+$/
+const DESP_MAX_BYTES = 32 * 1024
+const SCMAX_TIMEOUT_MS = 10_000
+const SCMAX_KEY_FILE = join(homedir(), '.scmax-key')
+const SCMAX_KEY = /^scx-(\d+)-[A-Za-z0-9]{20,}$/
 
 const base = new URL('../../.local/done-notify/', import.meta.url)
 const configFile = fileURLToPath(new URL('config.json', base))
@@ -86,20 +86,111 @@ function tookText(durationMs) {
   return `${Math.max(1, Math.round(durationMs / 1000))} 秒`
 }
 
-function buildMarkdown(device, title, meta, body, mention) {
-  const header = `${mention}**【${device}】${title}**${meta === '' ? '' : ` · ${meta}`}`
-  const content = body === '' ? header : `${header}\n\n${body}`
-  if (Buffer.byteLength(content, 'utf8') <= MARKDOWN_MAX_BYTES) return content
-
+const oneLine = value => String(value ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim()
+/** 通知栏只显示纯文本，去掉 Markdown 标记，避免出现 ##、**、```。 */
+const plainSummary = value => oneLine(String(value ?? '')
+  .replace(/```[\s\S]*?```/g, ' ')
+  .replace(/~~~[\s\S]*?~~~/g, ' ')
+  .replace(/`([^`]*)`/g, '$1')
+  .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+  .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+  .replace(/^\s*\|?[\s:|-]+\|?\s*$/gm, ' ')
+  .replace(/^#{1,6}\s+/gm, '')
+  .replace(/^>\s?/gm, '')
+  .replace(/^\s*[-*+]\s+/gm, '')
+  .replace(/^\s*\d+\.\s+/gm, '')
+  .replace(/\|/g, ' · ')
+  .replace(/[*_~]{1,3}/g, '')
+  .replace(/<[^>]+>/g, ' '))
+const clip = (value, max) => {
+  const chars = [...oneLine(value)]
+  return chars.length <= max ? chars.join('') : `${chars.slice(0, max - 1).join('')}…`
+}
+const clipBytes = (value, max) => {
+  if (Buffer.byteLength(value, 'utf8') <= max) return value
   const suffix = '\n\n…（内容超长，已截断）'
-  let remaining = MARKDOWN_MAX_BYTES - Buffer.byteLength(suffix, 'utf8')
-  let end = 0
-  for (const char of content) {
-    remaining -= Buffer.byteLength(char, 'utf8')
-    if (remaining < 0) break
-    end += char.length
+  let out = ''
+  for (const char of value) {
+    if (Buffer.byteLength(out + char + suffix, 'utf8') > max) break
+    out += char
   }
-  return content.slice(0, end).trimEnd() + suffix
+  return out + suffix
+}
+const cleanTags = values => [...new Set(values.map(oneLine).filter(Boolean))]
+  .slice(0, 10)
+  .map(tag => clip(tag, 32))
+/** 保留换行的正文截断，用于让回复按原始 Markdown 渲染。 */
+const clipText = (value, max) => {
+  const chars = [...String(value ?? '')]
+  return chars.length <= max ? chars.join('') : `${chars.slice(0, max - 1).join('')}…`
+}
+/** 截断可能切在代码块中间，补一个闭合围栏，避免后面的按钮被吞进代码块。 */
+const balancedFence = value => {
+  for (const fence of ['```', '~~~']) {
+    const count = (value.match(new RegExp(fence, 'g')) ?? []).length
+    if (count % 2 === 1) return `${value}\n${fence}`
+  }
+  return value
+}
+
+/** 跳回 Android Agent 的指定会话；base 可选，不传时客户端用当前 Agent 入口。 */
+function openButton(sessionId, label, icon, base) {
+  const params = [
+    `session=${encodeURIComponent(sessionId)}`,
+    'sc.button=1',
+    'sc.style=default',
+    `sc.icon=${icon}`,
+    `sc.title=${encodeURIComponent(label)}`,
+  ]
+  if (typeof base === 'string' && base !== '') params.push(`base=${encodeURIComponent(base)}`)
+  return `[${label}](scopen://top.fnaio.direct?${params.join('&')})`
+}
+
+function donePayload({ device, title, duration, answer, sessionId, base, env }) {
+  const name = clip(title || '任务已完成', 80)
+  const took = tookText(duration)
+  const reply = answer === '' ? '_（无文字回复）_' : balancedFence(clipText(answer, 8_000))
+  const desp = `${openButton(sessionId, '打开 DSH 会话', 'external-link', base)}
+
+${reply}`
+  return {
+    title: clip(`✅ ${device} · ${took} · ${name}`, 100),
+    short: clip(answer === '' ? '任务已结束，无文字回复' : plainSummary(answer), 200),
+    desp: clipBytes(desp, DESP_MAX_BYTES),
+    tags: cleanTags([env, 'DSH', '完成']),
+  }
+}
+
+function askPayload({ device, title, question, sessionId, base, env }) {
+  const name = clip(title || '任务停下等你处理', 80)
+  const text = question === '' ? '（没有可显示的问题）' : question
+  const desp = `${openButton(sessionId, '去回答', 'bell', base)}
+
+## ⏸ 需要你回答
+
+**问题**：${text}`
+  return {
+    title: clip(`⏸ ${device} · 等你回答 · ${name}`, 100),
+    short: clip(plainSummary(text), 200),
+    desp: clipBytes(desp, DESP_MAX_BYTES),
+    tags: cleanTags([env, 'DSH', '等待']),
+  }
+}
+
+function approvalPayload({ device, title, tool, reason, sessionId, base, env }) {
+  const toolName = oneLine(tool) || '未知工具'
+  const desp = `${openButton(sessionId, '去授权', 'check', base)}
+
+## ⏸ 需要你授权
+
+**工具**：\`${toolName}\`
+**理由**：${reason === '' ? '（未提供理由）' : reason}`
+  return {
+    title: clip(`⏸ ${device} · 等你授权 · ${toolName}`, 100),
+    short: clip(plainSummary(`${oneLine(tool) || '未知工具'} 请求授权：${reason === '' ? '未提供理由' : reason}`), 200),
+    desp: clipBytes(desp, DESP_MAX_BYTES),
+    tags: cleanTags([env, 'DSH', '等待']),
+  }
 }
 
 /** 中途提问的正文：问题本身加选项标签，不带 detail（计划正文等长内容留在 App 里看）。 */
@@ -123,14 +214,57 @@ function approvalBody(request) {
   const display = request?.displayReason
   const localized = typeof display === 'object' && display !== null ? (display['zh-CN'] ?? display.en ?? '') : ''
   const reason = typeof request?.reason === 'string' ? request.reason.trim() : ''
-  const detail = String(localized ?? '').trim() || reason
-  const tool = typeof request?.toolName === 'string' ? request.toolName : '未知工具'
-  return [`\`${tool}\` 请求授权。`, detail].filter(line => line !== '').join('\n\n')
+  return String(localized ?? '').trim() || reason
+}
+
+function readSendKey() {
+  const fromEnv = (process.env.SERVERCHAN_SENDKEY ?? '').trim()
+  if (fromEnv !== '') return fromEnv
+  return (readTextFile(SCMAX_KEY_FILE) ?? '').trim()
+}
+
+function scmaxTarget(key) {
+  const match = SCMAX_KEY.exec(key)
+  if (match === null) throw new Error('未配置有效的 ~/.scmax-key（scx-<uid>-…）')
+  return `https://${match[1]}.max.ft07.com/v1/send`
+}
+
+async function deliver(payload) {
+  const key = readSendKey()
+  const response = await fetch(scmaxTarget(key), {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${key}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(SCMAX_TIMEOUT_MS),
+  })
+  const text = await response.text().catch(() => '')
+  if (!response.ok) throw new Error(`SCMax HTTP ${response.status}${text === '' ? '' : ` / ${text.slice(0, 160)}`}`)
+  const result = JSON.parse(text)
+  if (result?.pushid === undefined || result?.pushid === null) throw new Error('SCMax 响应缺少 pushid')
+  return result
+}
+
+/** 失败重试一次；返回 { ok, result } 或 { ok:false, error }。 */
+async function sendWithRetry(payload) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return { ok: true, result: await deliver(payload) }
+    } catch (error) {
+      if (attempt === 1) return { ok: false, error }
+      await new Promise(resolve => setTimeout(resolve, RETRY_MS))
+    }
+  }
+  return { ok: false, error: new Error('SCMax 投递未执行') }
 }
 
 export function apply(ctx, config = {}) {
   const log = typeof ctx.logger === 'function' ? ctx.logger('done-notify') : console
   const settings = readJsonFile(configFile) ?? {}
+  const envTag = typeof settings.env === 'string' && settings.env.trim() !== '' ? settings.env.trim() : '家庭'
+  const baseUrl = typeof settings.base === 'string' ? settings.base.trim() : ''
 
   const pending = new Set()
   const later = (fn, ms) => {
@@ -209,38 +343,6 @@ export function apply(ctx, config = {}) {
       return new Response(null, { status: 204 })
     },
   }), 'done-notify: presence route')
-
-  // ---- 投递：飞书群自定义机器人 ----
-  const deliver = async (title, meta, body) => {
-    const [webhook, name, openId] = (readTextFile(FEISHU_WEBHOOK_FILE) ?? '').split(/\r?\n/, 3).map(line => line.trim())
-    if (!FEISHU_WEBHOOK.test(webhook)) throw new Error('未在 ~/.feishu-webhook 配置有效的飞书 Webhook')
-    const mention = name && /^ou_[\w-]+$/.test(openId ?? '') ? `<at id=${openId}></at> ` : ''
-    const content = buildMarkdown(deviceName(settings), title, meta, body, mention)
-    const response = await fetch(webhook, {
-      method: 'POST',
-      redirect: 'error',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ msg_type: 'interactive', card: { schema: '2.0', body: { elements: [{ tag: 'markdown', content }] } } }),
-      signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
-    }).catch(error => { throw new Error(error.name === 'TimeoutError' ? '飞书 Webhook 请求超时' : '飞书 Webhook 连接失败') })
-    if (!response.ok) throw new Error(`飞书 Webhook HTTP ${response.status}`)
-    const result = await response.json().catch(() => null)
-    if (result?.code !== 0) throw new Error(`飞书 Webhook 错误码 ${Number.isInteger(result?.code) ? result.code : '未知'}`)
-  }
-
-  /** 失败重试一次；返回最后一次失败，成功返回 null。 */
-  const sendWithRetry = async (title, meta, body) => {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        await deliver(title, meta, body)
-        return null
-      } catch (error) {
-        if (attempt === 1) return error
-        await new Promise(resolve => setTimeout(resolve, RETRY_MS))
-      }
-    }
-    return null
-  }
 
   // ---- 消息打标与最后回答 ----
   const marks = new Map()
@@ -321,12 +423,21 @@ export function apply(ctx, config = {}) {
       // 标题读不到时用兜底文案。
     }
     const reply = answer && answer.at >= mark.at ? answer.text : ''
-    const failure = await sendWithRetry(title || '任务已完成', `用时 ${tookText(endedAt - mark.at)}`, reply)
-    if (failure === null) {
-      note(`finish ${id} 投递成功（${via}）`)
+    const payload = donePayload({
+      device: deviceName(settings),
+      title,
+      duration: endedAt - mark.at,
+      answer: reply,
+      sessionId: id,
+      base: baseUrl,
+      env: envTag,
+    })
+    const outcome = await sendWithRetry(payload)
+    if (outcome.ok) {
+      note(`finish ${id} 投递成功 pushid=${outcome.result.pushid}（${via}）`)
       log.info?.(`已推送完成提醒 ${id}`)
     } else {
-      const detail = describeError(failure)
+      const detail = describeError(outcome.error)
       note(`finish ${id} 投递失败（${via}）：${detail}`)
       log.warn?.(`推送完成提醒失败 ${id}：${detail}`)
     }
@@ -354,9 +465,6 @@ export function apply(ctx, config = {}) {
     }
     const session = ctx.sessions.get(id)
     if (session === undefined || session.header?.origin === 'subagent') return
-    const body = kind === 'approval'
-      ? approvalBody(request)
-      : questionBody(Array.isArray(request?.questions) ? request.questions : [])
     let title = ''
     try {
       const snapshot = await ctx.sessionQuery.readTitle(id)
@@ -364,13 +472,32 @@ export function apply(ctx, config = {}) {
     } catch {
       // 标题读不到时用兜底文案。
     }
+    const device = deviceName(settings)
+    const payload = kind === 'approval'
+      ? approvalPayload({
+          device,
+          title,
+          tool: typeof request?.toolName === 'string' ? request.toolName : '',
+          reason: approvalBody(request),
+          sessionId: id,
+          base: baseUrl,
+          env: envTag,
+        })
+      : askPayload({
+          device,
+          title,
+          question: questionBody(Array.isArray(request?.questions) ? request.questions : []),
+          sessionId: id,
+          base: baseUrl,
+          env: envTag,
+        })
+    const outcome = await sendWithRetry(payload)
     const meta = kind === 'approval' ? '等你授权' : '等你回答'
-    const failure = await sendWithRetry(title || '任务停下等你处理', meta, body)
-    if (failure === null) {
-      note(`ask ${id} 投递成功（${kind}）`)
+    if (outcome.ok) {
+      note(`ask ${id} 投递成功 pushid=${outcome.result.pushid}（${kind}）`)
       log.info?.(`已推送${meta}提醒 ${id}`)
     } else {
-      const detail = describeError(failure)
+      const detail = describeError(outcome.error)
       note(`ask ${id} 投递失败（${kind}）：${detail}`)
       log.warn?.(`推送${meta}提醒失败 ${id}：${detail}`)
     }

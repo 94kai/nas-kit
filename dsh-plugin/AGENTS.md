@@ -34,10 +34,12 @@
 - [移动端规范](docs/mobile.md)：手机主用的布局、触控、键盘与验收要求；修改 UI 前必读。
 - 功能：[工具箱导航](docs/features/home.md) · [快捷访问](docs/features/shortcuts.md) · [连接测速](docs/features/network-speed.md) · [出门清单](docs/features/outing-checklist.md) · [音乐](docs/features/music.md) · [小爱音箱](docs/features/xiaoai.md)。
 - 迁入功能：[进京证](docs/features/beijing-pass.md) · [健康](docs/features/health.md) · [终端](docs/features/terminal.md) · [记账单](docs/features/bill-manager.md) · [定时任务](docs/features/cron.md)。
-- [飞书通知指南](docs/notifications.md)：给用户发群通知、在 `~/.feishu-webhook` 配置地址与可选艾特对象、检查投递结果。
+- [Server酱 Max 通知指南](docs/notifications.md)：给用户发手机推送、在 `~/.scmax-key` 配置 SendKey、检查投递结果；官方发送格式见 <https://doc.max.ft07.com/guide/send-markdown.md>。
+- [Server酱 Max 通知模板](docs/notifications-scmax.md)：SCMax 的 title/short/desp/tags 规范、任务完成/提问/授权/失败/定时五套 Markdown 模板，以及 `scopen` 跳回 DSH 会话的按钮写法。
+- [会话深链（独立插件）](plugins/deep-link/README.md)：让 DSH 页面识别 `?session=…`，供 Android 客户端从 `dshagent://` 或 `scopen://` 跳到指定会话。
 - [文件（独立插件）](plugins/files/README.md)：左侧栏主目录文件管理器，独立的所有者文件接口，不向 Agent 暴露主目录操作工具。
 - [文件预览（独立插件）](plugins/file-preview/README.md)：原生右侧栏音频与视频播放、CSV 表格预览，视频经 Host 路由按 Range 分块读取；后续扩展其他文件类型。不随工具箱安装。
-- [任务完成提醒（独立插件）](plugins/done-notify/README.md)：App 不在前台时完成的一轮任务，以及任务中途的提问/授权等待，向飞书群推送一张 Markdown 卡片（正文最多 4096 字节）；前后台由 Android Agent（`android/`）0.11.11+ 上报，无心跳、无客户端脚本、无中继。
+- [任务完成提醒（独立插件）](plugins/done-notify/README.md)：App 不在前台时完成的一轮任务，以及任务中途的提问/授权等待，通过 Server酱 Max 推送一条 Markdown 消息（可带 `scopen` 跳回会话按钮）；前后台由 Android Agent（`android/`）0.11.11+ 上报，无心跳、无客户端脚本、无中继。
 - [旁边记（独立插件）](plugins/aside-note/README.md)：工作区/会话便笺、服务端持久化、原浏览器数据一次性合并与卸载前核对；2.0.0 起从工具箱抽出。
 - [手机截图贴入附件（独立插件）](plugins/shotdrop/README.md)：`@local/shotdrop`，接收 Android Agent（`android/` 0.13.0+）发来的系统截图，由打开的页面放进当前会话输入框的附件区，不自动发送；内存单槽、不落盘。
 - [右侧终端辅助按键](docs/features/terminal-touch-keys.md)：同包功能与本机内置终端扩展桥，DSH升级兼容限制。
