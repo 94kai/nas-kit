@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Session workspace labels",
+    "description": "Shows each session’s workspace beside its time in the sidebar’s flat list. Grouped views and session ordering are unchanged."
+  }
+}

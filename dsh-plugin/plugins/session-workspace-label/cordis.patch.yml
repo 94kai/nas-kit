@@ -1,0 +1,4 @@
+- insert:
+    - id: session-workspace-label
+      name: '@local/dsh-session-workspace-label'
+      config: {}

@@ -42,6 +42,7 @@
 
 - [plugins/done-notify](plugins/done-notify/README.md)：`@local/done-notify`，手机 App 离开前台后通过 Server酱 Max 推送完成提醒，Markdown 展示本轮最后一条助手回复，并带跳回会话的按钮。
 - [plugins/quick-chat](plugins/quick-chat/README.md)：`@local/dsh-quick-chat`，在 DSH Web 用侧栏顶部「新建会话」或原生新建快捷键，到可配置的固定工作区新开临时问答。
+- [plugins/session-workspace-label](plugins/session-workspace-label/README.md)：`@local/dsh-session-workspace-label`，在侧栏「单列表」的会话时间旁显示所属工作区，保留原有排序。
 
 这些包不进工具箱的 `package.json` 导出、`files` 清单和 `scripts/build.mjs` 构建；装了工具箱不等于装了它们，反之亦然。
 
