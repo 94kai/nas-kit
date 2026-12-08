@@ -28,6 +28,8 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -65,6 +67,8 @@ public final class RelayChatActivity extends Activity {
     private FeishuChat.Config config;
     private JSONObject model, question;
     private boolean foreground, busy, writing, synced, newSessionOnce, configuring, importingImages;
+    private boolean focusOnEntry=true;
+    private boolean imeVisible, pinOnImeResize;
     private LinearLayout messages, pending, panel, sessionMode, thumbnails;
     private TextView workspace, status;
     private Button newSession, continueSession, send, settings, refresh, pickImages, takePhoto;
@@ -93,6 +97,25 @@ public final class RelayChatActivity extends Activity {
     }
     @Override protected void onResume(){super.onResume();foreground=true;request("state",null,false);}
     @Override protected void onPause(){foreground=false;handler.removeCallbacks(poll);super.onPause();}
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        if(Intent.ACTION_MAIN.equals(intent.getAction())){focusOnEntry=true;focusComposerOnEntry();}
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused)focusComposerOnEntry();
+    }
+    private void focusComposerOnEntry(){
+        if(!focusOnEntry||!foreground||configuring||composer==null||!composer.isShown()||!composer.isEnabled()||!hasWindowFocus())return;
+        if(!composer.requestFocus())return;
+        focusOnEntry=false;
+        composer.setSelection(composer.length());
+        composer.post(()->{
+            if(!composer.hasFocus()||!hasWindowFocus())return;
+            InputMethodManager ime=getSystemService(InputMethodManager.class);
+            if(ime!=null)ime.showSoftInput(composer,InputMethodManager.SHOW_IMPLICIT);
+        });
+    }
     @Override protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
         if(cameraPhoto!=null)out.putString("camera_photo",cameraPhoto.toString());
@@ -140,8 +163,18 @@ public final class RelayChatActivity extends Activity {
         if(android.os.Build.VERSION.SDK_INT>=30){
             getWindow().setDecorFitsSystemWindows(false);
             root.setOnApplyWindowInsetsListener((v,i)->{
+                boolean visible=i.isVisible(WindowInsets.Type.ime());
+                if(visible&&!imeVisible){pinOnImeResize=true;scrollToBottom();}
+                else if(!visible)pinOnImeResize=false;
+                imeVisible=visible;
                 android.graphics.Insets x=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime()|WindowInsets.Type.displayCutout());
                 v.setPadding(dp(16)+x.left,dp(10)+x.top,dp(16)+x.right,dp(10)+x.bottom);return i;
+            });
+            root.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE){
+                @Override public WindowInsets onProgress(WindowInsets i,List<WindowInsetsAnimation> running){return i;}
+                @Override public void onEnd(WindowInsetsAnimation animation){
+                    if(imeVisible&&(animation.getTypeMask()&WindowInsets.Type.ime())!=0){pinOnImeResize=false;scrollToBottom();}
+                }
             });
         }
         LinearLayout header=row(), titles=column();
@@ -155,6 +188,13 @@ public final class RelayChatActivity extends Activity {
         status=text("",12,MUTED,false);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);root.addView(status);gap(root,6);
         scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setClipToPadding(false);
         scroll.setPadding(0,dp(7),0,dp(6));scroll.setVerticalScrollBarEnabled(false);
+        scroll.addOnLayoutChangeListener((v,l,t,r,b,oldL,oldT,oldR,oldB)->{
+            int shrink=(oldB-oldT)-(b-t);
+            if(shrink<=0)return;
+            if(pinOnImeResize||(Build.VERSION.SDK_INT<30&&shrink>=dp(96)&&composer.hasFocus())){
+                pinOnImeResize=false;scrollToBottom();
+            }
+        });
         LinearLayout timeline=column();messages=column();pending=column();timeline.addView(messages);timeline.addView(pending);
         scroll.addView(timeline);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));gap(root,6);
         panel=column();panel.setPadding(dp(11),dp(7),dp(11),dp(10));panel.setBackground(surface(Color.WHITE,22,LINE));root.addView(panel);
@@ -427,7 +467,7 @@ public final class RelayChatActivity extends Activity {
         continueSession.setSelected(reuse);continueSession.setEnabled(canChoose&&canReuse);
         continueSession.setTextColor(reuse?TEAL:canReuse?MUTED:0xFF778680);
         composer.setHint(question!=null?"输入你的补充答案…":"idle".equals(phase)?"记一件事，或问一个问题…":"等待这轮结束…");
-        composer.setEnabled(ready&&(question!=null||"idle".equals(phase)));
+        composer.setEnabled(configured&&!writing&&(question!=null||"idle".equals(phase)));
         boolean photoActions=canAddPhoto();
         for(Button media:new Button[]{takePhoto,pickImages}){
             media.setVisibility(question==null?View.VISIBLE:View.GONE);
@@ -435,6 +475,7 @@ public final class RelayChatActivity extends Activity {
         }
         imageDrafts.setVisibility(question==null&&!photos.isEmpty()?View.VISIBLE:View.GONE);
         send.setText(question!=null?"提交答案":"发送");updateSendButton();
+        focusComposerOnEntry();
 
         String revision=question==null?"":question.optString("revision");
         String historyKey=(config==null?"":config.identity())+"\n"+history();
@@ -453,12 +494,16 @@ public final class RelayChatActivity extends Activity {
         pending.removeAllViews();
         if(question!=null)questionCard(ready);
         else if(!"idle".equals(phase))waitingCard(!busy);
-        if(latest)scroll.post(()->scroll.scrollTo(0,Math.max(0,scroll.getChildAt(0).getHeight()+scroll.getPaddingTop()+scroll.getPaddingBottom()-scroll.getHeight())));
+        if(latest)scrollToBottom();
+    }
+
+    private void scrollToBottom(){
+        scroll.post(()->scroll.scrollTo(0,Math.max(0,scroll.getChildAt(0).getHeight()+scroll.getPaddingTop()+scroll.getPaddingBottom()-scroll.getHeight())));
     }
 
     private void updateSendButton(){
         boolean hasContent=!composer.getText().toString().trim().isEmpty()||(question==null&&!photos.isEmpty());
-        send.setEnabled(composer.isEnabled()&&!importingImages&&hasContent);
+        send.setEnabled(synced&&!busy&&composer.isEnabled()&&!importingImages&&hasContent);
     }
 
     private void emptyState(){
