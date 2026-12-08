@@ -21,14 +21,12 @@
                 <data android:scheme="dshagent" android:host="open" />
             </intent-filter>
         </activity>
-        <activity android:name=".RelayChatActivity" android:exported="false" android:launchMode="singleTask" android:taskAffinity="top.fnaio.direct.voice" android:label="聊天" android:icon="@mipmap/ic_entry_chat" android:roundIcon="@mipmap/ic_entry_chat" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden" />
-        <!-- Keep the historical launcher component stable across upgrades. -->
-        <activity-alias android:name=".VoiceChatActivity" android:targetActivity=".RelayChatActivity" android:exported="true" android:label="聊天" android:icon="@mipmap/ic_entry_chat">
+        <activity android:name=".RelayChatActivity" android:exported="true" android:launchMode="singleTask" android:taskAffinity="top.fnaio.direct.voice" android:label="聊天" android:icon="@mipmap/ic_entry_chat" android:roundIcon="@mipmap/ic_entry_chat" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity-alias>
+        </activity>
         <activity tools:ignore="UnusedAttribute" android:name=".ToolboxActivity" android:exported="true" android:launchMode="singleTask" android:taskAffinity="top.fnaio.direct.toolbox" android:label="工具箱" android:icon="@mipmap/ic_entry_toolbox" android:roundIcon="@mipmap/ic_entry_toolbox" android:windowSoftInputMode="adjustResize" android:enableOnBackInvokedCallback="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

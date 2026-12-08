@@ -29,6 +29,7 @@ import java.util.regex.Pattern;
 final class ChatMarkdownRenderer {
     private static final Pattern HEADING=Pattern.compile("^(#{1,6})\\s+(.*)$");
     private static final Pattern LIST=Pattern.compile("^\\s*([-*+]|\\d{1,3}[.)])\\s+(.*)$");
+    private static final Pattern TASK=Pattern.compile("^\\[([ xX])]\\s+(.*)$");
     private static final Pattern RULE=Pattern.compile("^\\s*(?:-{3,}|\\*{3,}|_{3,})\\s*$");
     private static final Pattern TABLE_SEPARATOR=Pattern.compile("^\\s*\\|?\\s*:?-{3,}:?\\s*(?:\\|\\s*:?-{3,}:?\\s*)+\\|?\\s*$");
     private static final int CODE_BG=0xFFF0F3F2, QUOTE_BG=0xFFF3F7F5;
@@ -61,29 +62,51 @@ final class ChatMarkdownRenderer {
             if(list.matches()){
                 int indent=0;while(indent<line.length()&&line.charAt(indent)==' ')indent++;
                 String marker=list.group(1).matches("\\d{1,3}[.)]")?list.group(1):"•";
-                addListItem(activity,parent,marker,list.group(2),textColor,accentColor,maxWidth,Math.min(3,indent/2));i++;continue;
+                String item=list.group(2);Matcher task=TASK.matcher(item);
+                if(task.matches()){marker=" ".equals(task.group(1))?"☐":"☑";item=task.group(2);}
+                addListItem(activity,parent,marker,item,textColor,accentColor,maxWidth,Math.min(3,indent/2));i++;continue;
             }
-            if(trim.contains("|")&&i+1<lines.length&&TABLE_SEPARATOR.matcher(lines[i+1].trim()).matches()){
-                String[] header=cells(trim);i+=2;addTableRow(activity,parent,header,textColor,accentColor,maxWidth,true);
-                while(i<lines.length&&!lines[i].trim().isEmpty()&&lines[i].contains("|")){addTableRow(activity,parent,cells(lines[i].trim()),textColor,accentColor,maxWidth,false);i++;}
+            if(isTableStart(lines,i)){
+                String[] header=cells(trim), alignment=cells(lines[i+1]);i+=2;
+                HorizontalScrollView sc=new HorizontalScrollView(activity);
+                LinearLayout table=new LinearLayout(activity);table.setOrientation(LinearLayout.VERTICAL);table.setBackgroundColor(0xFFE1E8E5);
+                int width=Math.max(dp(activity,96),maxWidth/header.length);
+                addTableRow(activity,table,header,alignment,header.length,width,textColor,accentColor,true);
+                while(i<lines.length&&lines[i].contains("|")&&!isBlockStart(lines[i])&&!isTableStart(lines,i)){
+                    addTableRow(activity,table,cells(lines[i++]),alignment,header.length,width,textColor,accentColor,false);
+                }
+                sc.addView(table,new HorizontalScrollView.LayoutParams(-2,-2));
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(activity,4);lp.bottomMargin=dp(activity,4);parent.addView(sc,lp);
                 continue;
             }
             StringBuilder paragraph=new StringBuilder();
-            while(i<lines.length&&!lines[i].trim().isEmpty()&&!isBlockStart(lines[i])){
+            while(i<lines.length&&!lines[i].trim().isEmpty()&&!isBlockStart(lines[i])&&!isTableStart(lines,i)){
                 if(paragraph.length()>0)paragraph.append('\n');paragraph.append(lines[i].trim());i++;
             }
             if(paragraph.length()>0)add(parent,text(activity,inline(activity,paragraph.toString(),textColor,accentColor),16,textColor,maxWidth));
         }
+    }
+    private static boolean isTableStart(String[] lines,int i){
+        return i+1<lines.length&&lines[i].contains("|")&&TABLE_SEPARATOR.matcher(lines[i+1].trim()).matches()
+            &&cells(lines[i]).length==cells(lines[i+1]).length;
     }
 
     private static boolean isBlockStart(String line){
         String trim=line.trim();
         return trim.startsWith("```")||trim.startsWith("~~~")||HEADING.matcher(trim).matches()||RULE.matcher(trim).matches()||trim.startsWith(">")||LIST.matcher(line).matches();
     }
-    private static String[] cells(String row){String value=row.trim();if(value.startsWith("|"))value=value.substring(1);if(value.endsWith("|"))value=value.substring(0,value.length()-1);String[] raw=value.split("\\|",-1);String[] out=new String[raw.length];for(int i=0;i<raw.length;i++)out[i]=raw[i].trim();return out;}
-    private static void addTableRow(Activity activity,LinearLayout parent,String[] cells,int textColor,int accentColor,int maxWidth,boolean header){
-        TextView row=text(activity,inline(activity,String.join("  ·  ",cells),textColor,accentColor),header?13:14,textColor,maxWidth);
-        if(header)row.setTypeface(null,Typeface.BOLD);row.setBackgroundColor(header?0xFFEAF2EF:Color.TRANSPARENT);row.setPadding(dp(activity,8),dp(activity,5),dp(activity,8),dp(activity,5));add(parent,row);
+    private static String[] cells(String row){String value=row.trim();if(value.startsWith("|"))value=value.substring(1);if(value.endsWith("|")&&!value.endsWith("\\|"))value=value.substring(0,value.length()-1);String[] raw=value.split("(?<!\\\\)\\|",-1);for(int i=0;i<raw.length;i++)raw[i]=raw[i].trim();return raw;}
+    private static void addTableRow(Activity activity,LinearLayout parent,String[] cells,String[] alignment,int columns,int width,int textColor,int accentColor,boolean header){
+        LinearLayout row=new LinearLayout(activity);row.setBaselineAligned(false);
+        for(int i=0;i<columns;i++){
+            TextView cell=text(activity,inline(activity,i<cells.length?cells[i]:"",textColor,accentColor),14,textColor,width);
+            if(header)cell.setTypeface(null,Typeface.BOLD);
+            String rule=alignment[i];cell.setGravity(Gravity.TOP|(rule.endsWith(":")?(rule.startsWith(":")?Gravity.CENTER_HORIZONTAL:Gravity.END):Gravity.START));
+            cell.setBackgroundColor(header?0xFFEAF2EF:Color.WHITE);cell.setPadding(dp(activity,10),dp(activity,8),dp(activity,10),dp(activity,8));
+            LinearLayout.LayoutParams span=new LinearLayout.LayoutParams(width,-1);span.leftMargin=dp(activity,1);span.topMargin=dp(activity,1);
+            if(i==columns-1)span.rightMargin=dp(activity,1);row.addView(cell,span);
+        }
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.bottomMargin=dp(activity,1);parent.addView(row,lp);
     }
     private static void addListItem(Activity activity,LinearLayout parent,String marker,String content,int textColor,int accentColor,int maxWidth,int indent){
         LinearLayout row=new LinearLayout(activity);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.TOP);
