@@ -5,15 +5,14 @@ const KIT_LAST_KEY = 'pocket-kit.last-panel.v1';
 const KIT_TABS_KEY = 'pocket-kit.tabs.v1';
 const KIT_TAB_LIMIT = 3;
 const KIT_TAB_EVENT = 'pocket-kit:tabs-changed';
-// Tab roots the first launch pins: 清单 · 小爱音乐 · 健康. Users edit this on the home page.
-const KIT_DEFAULT_TABS = ['local.outing-checklist', 'pocket-kit.xiaoai', 'pocket-kit.health'];
+// Tab roots the first launch pins: 清单 · 小爱音乐. Users edit this on the home page.
+const KIT_DEFAULT_TABS = ['local.outing-checklist', 'pocket-kit.xiaoai'];
 const KIT_HOME_ACCENT = '#6f5cf0';
 const KIT_PANELS = new Set([
   'pocket-kit.home',
   'pocket-kit.music',
   'pocket-kit.xiaoai',
   'pocket-kit.xiaoai-control',
-  'pocket-kit.health',
   'pocket-kit.beijing-pass',
   'pocket-kit.bill-manager',
   'pocket-kit.cron',

@@ -12,7 +12,6 @@
 ## 现有功能
 
 - **进京证**：状态查询、手动办理、监控和 Server酱 Max 手机提醒；设置方法见[进京证文档](docs/features/beijing-pass.md)。
-- **健康**：健康时间线、人员/指标配置、记录编辑、对比和Excel导出。
 - **原生终端增强**：仅从工具箱入口打开当前会话的DSH原生终端；Esc、36px高单方向按钮、Ctrl+C及软键盘避让。属于当前插件，不再单独安装；内置兼容桥的升级限制见[终端按键文档](docs/features/terminal-touch-keys.md)。
 - **工具箱终端**：打开DSH原生终端，左侧独立入口已移除；旧轻量快照终端已移除，已有tmux会话和本机配置数据保留。不自动执行命令。
 - **记账单**：微信/支付宝/招商银行账单导入、分类过滤和统一Excel导出。
@@ -48,7 +47,7 @@
 
 ## 开发
 
-需要支持内置 `node:test`、Fetch 和 ESM 的现代 Node.js（本环境验证版本见迁移记录）。构建使用 devDependencies 中的 esbuild、react、react-dom 生成 `/toolbox` 的 React 运行时；运行时 `qrcode` 用于网易云二维码，`xlsx`/`pdfjs-dist` 用于健康与账单；健康需要支持node:sqlite的Node版本（至少22.13），原生终端使用DSH自带能力；用户可自行在shell中使用tmux。全新检出先执行 `npm ci`（esbuild 需要平台二进制）。音乐标签依赖系统 FFmpeg/ffprobe，小爱依赖 Python 3.10+；不会自动安装系统工具或启动设备服务。
+需要支持内置 `node:test`、Fetch 和 ESM 的现代 Node.js（本环境验证版本见迁移记录）。构建使用 devDependencies 中的 esbuild、react、react-dom 生成 `/toolbox` 的 React 运行时；运行时 `qrcode` 用于网易云二维码，`xlsx`/`pdfjs-dist` 用于账单；原生终端使用DSH自带能力；用户可自行在shell中使用tmux。全新检出先执行 `npm ci`（esbuild 需要平台二进制）。音乐标签依赖系统 FFmpeg/ffprobe，小爱依赖 Python 3.10+；不会自动安装系统工具或启动设备服务。
 
 ```sh
 npm run build   # 功能源代码 → dist/client.js，并生成 dist/standalone/*

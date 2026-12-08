@@ -78,7 +78,7 @@
 
 子功能使用 `ctx.slots.inject('local.pocket-kit.home.tool', () => ctx.slots.register(...))` 贡献组件。组件接收 `renderCard({id,title,description,icon,onClick})`；可选稳定业务 `id` 由首页映射统一中文名称、简短说明和图标色，未知工具保留传入文案。首页统一渲染可访问的按钮、图标和说明。子功能只负责自己的导航或打开动作，不读写首页 DOM，不把业务状态放进首页。
 
-当前顺序为音乐10、小爱音乐20、小爱控制25、清单30、测速/进京证40、健康50、终端60、记账单70。测速原 `local.shortcuts.menu.action` 插槽已在1.2.0退役，未来入口统一接首页 Slot；`shell.overlay` 测速浮层保持原标识。
+当前顺序为音乐10、小爱音乐20、小爱控制25、清单30、测速/进京证40、终端60、记账单70。测速原 `local.shortcuts.menu.action` 插槽已在1.2.0退役，未来入口统一接首页 Slot；`shell.overlay` 测速浮层保持原标识。
 
 ## 快捷链接、隐私与生命周期
 

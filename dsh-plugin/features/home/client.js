@@ -92,7 +92,7 @@ window.__ModuleLoader__.load({
       const [editing,setEditing]=React.useState(false);
       // Pinned tools live in the tab bar; the home grid only shows the rest.
       const pinnedCards=new Set(tabs.map(id=>kitTool(id)?.card).filter(Boolean));
-      const tools={music:['音乐','搜索、下载喜欢的音乐','#e0884a'],'xiaoai-music':['小爱音乐','播放曲库，管理播放列表','#2f9a86'],'xiaoai-control':['小爱控制','播报、指令与快捷控制','#5b8fae'],'outing-checklist':['出门清单','出发前，把重要的带齐','#27836c'],'network-speed':['连接测速','看看当前连接有多快','#3b9db8'],'beijing-pass':['进京证','证件状态与办理提醒','#7c5cd6'],health:['健康','记录家人的健康点滴','#d56b78'],terminal:['终端','打开原生终端工作区','#7b8496'],'bill-manager':['记账单','把每一笔收支理清楚','#b4895b'],cron:['定时任务','管理 NAS 上的定时任务','#4a7fd6']};
+      const tools={music:['音乐','搜索、下载喜欢的音乐','#e0884a'],'xiaoai-music':['小爱音乐','播放曲库，管理播放列表','#2f9a86'],'xiaoai-control':['小爱控制','播报、指令与快捷控制','#5b8fae'],'outing-checklist':['出门清单','出发前，把重要的带齐','#27836c'],'network-speed':['连接测速','看看当前连接有多快','#3b9db8'],'beijing-pass':['进京证','证件状态与办理提醒','#7c5cd6'],terminal:['终端','打开原生终端工作区','#7b8496'],'bill-manager':['记账单','把每一笔收支理清楚','#b4895b'],cron:['定时任务','管理 NAS 上的定时任务','#4a7fd6']};
       const renderCard=({id,title,description,icon,onClick})=>{
         if(pinnedCards.has(id))return null;
         const info=tools[id];if(info)[title,description]=info;

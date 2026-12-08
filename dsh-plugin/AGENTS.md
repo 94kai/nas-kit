@@ -33,7 +33,7 @@
 - [安全与隐私](docs/security-privacy.md)：私人文件、凭据、打包、存储与日志；接触数据前必读。
 - [移动端规范](docs/mobile.md)：手机主用的布局、触控、键盘与验收要求；修改 UI 前必读。
 - 功能：[工具箱导航](docs/features/home.md) · [快捷访问](docs/features/shortcuts.md) · [连接测速](docs/features/network-speed.md) · [出门清单](docs/features/outing-checklist.md) · [音乐](docs/features/music.md) · [小爱音箱](docs/features/xiaoai.md)。
-- 迁入功能：[进京证](docs/features/beijing-pass.md) · [健康](docs/features/health.md) · [终端](docs/features/terminal.md) · [记账单](docs/features/bill-manager.md) · [定时任务](docs/features/cron.md)。
+- 迁入功能：[进京证](docs/features/beijing-pass.md) · [终端](docs/features/terminal.md) · [记账单](docs/features/bill-manager.md) · [定时任务](docs/features/cron.md)。
 - [Server酱 Max 通知指南](docs/notifications.md)：给用户发手机推送、在 `~/.scmax-key` 配置 SendKey、检查投递结果；官方发送格式见 <https://doc.max.ft07.com/guide/send-markdown.md>。
 - [Server酱 Max 通知模板](docs/notifications-scmax.md)：SCMax 的 title/short/desp/tags 规范、任务完成/提问/授权/失败/定时五套 Markdown 模板，以及 `scopen` 跳回 DSH 会话的按钮写法。
 - [会话深链（独立插件）](plugins/deep-link/README.md)：让 DSH 页面识别 `?session=…`，供 Android 客户端从 `dshagent://` 或 `scopen://` 跳到指定会话。

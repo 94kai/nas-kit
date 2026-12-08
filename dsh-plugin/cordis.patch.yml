@@ -20,9 +20,6 @@
     - id: pocket-kit-xiaoai
       name: '@local/pocket-kit/xiaoai'
       config: {}
-    - id: pocket-kit-health
-      name: '@local/pocket-kit/health'
-      config: {}
     - id: pocket-kit-beijing-pass
       name: '@local/pocket-kit/beijing-pass'
       config: {}

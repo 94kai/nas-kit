@@ -9,7 +9,7 @@ const source=(await readFile(new URL('./client.js',import.meta.url),'utf8')).rep
 function setup(){
  let definition;
  vm.runInNewContext(source,{window:{__ModuleLoader__:{load:value=>{definition=value;}}}});
- return definition.factory(name=>{assert.equal(name,'react');return {createElement:(type,props,...children)=>({type,props,children}),useState:value=>[value,()=>{}],useEffect:()=>{}};});
+ return definition.factory(name=>{assert.equal(name,'react');return {createElement:(type,props,...children)=>({type,props,children}),useState:value=>[typeof value==='function'?value():value,()=>{}],useEffect:()=>{}};});
 }
 test('homepage declares tool slot, a header launcher and a blank-session fallback, never a top sidebar entry',()=>{
  const plugin=setup(),registrations=[],disposers=[],nav=[];
@@ -54,8 +54,8 @@ test('toolbox stays Chinese and normalizes contributed cards by stable id',()=>{
  assert.equal(dictionaries.zh.title,'工具箱');assert.equal(dictionaries.en.title,'工具箱');
  const component=registrations.find(r=>r.meta.name==='main').component;
  const element=component({t:key=>dictionaries.en[key],renderSlot:(_key,props)=>{renderCard=props.renderCard;return [];}});element.type(element.props);
- const card=renderCard({id:'health',title:'Health',description:'English fallback',icon:'icon',onClick:()=>{opened=true;}});
- assert.equal(card.props['data-tool'],'health');assert.equal(card.props['aria-label'],'健康，记录家人的健康点滴');assert.equal(card.props.style['--tool-color'],'#d17b83');
+ const card=renderCard({id:'cron',title:'Cron',description:'English fallback',icon:'icon',onClick:()=>{opened=true;}});
+ assert.equal(card.props['data-tool'],'cron');assert.equal(card.props['aria-label'],'定时任务，管理 NAS 上的定时任务');assert.equal(card.props.style['--tool-color'],'#4a7fd6');
  card.props.onClick();assert.equal(opened,true);
 });
 test('homepage no longer mounts connection status or its automatic probe',()=>{
