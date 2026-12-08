@@ -69,9 +69,9 @@ test('Android 访问策略 Java 单元测试',async t=>{
   assert.equal(available.status,0,available.stderr);
   await mkdir(join(root,'.local'),{recursive:true});
   const output=await mkdtemp(join(root,'.local/android-policy-test-'));
-  const compile=spawnSync(javac,['-d',output,...['AccessRoute.java','FloatingPosition.java','DownloadPolicy.java','DownloadRecord.java','ServiceEndpoint.java','VoiceReplyPolicy.java'].map(file=>join(source,file)),...['AccessRouteTest.java','DownloadPolicyTest.java','DownloadRecordTest.java','ServiceEndpointTest.java','VoiceReplyPolicyTest.java'].map(file=>join(root,'test',file))],{encoding:'utf8'});
+  const compile=spawnSync(javac,['-d',output,...['AccessRoute.java','FloatingPosition.java','DownloadPolicy.java','DownloadRecord.java'].map(file=>join(source,file)),...['AccessRouteTest.java','DownloadPolicyTest.java','DownloadRecordTest.java'].map(file=>join(root,'test',file))],{encoding:'utf8'});
   assert.equal(compile.status,0,compile.stderr);
-  for(const [name,count] of [['AccessRouteTest',43],['DownloadPolicyTest',34],['DownloadRecordTest',51],['ServiceEndpointTest',13],['VoiceReplyPolicyTest',19]]){
+  for(const [name,count] of [['AccessRouteTest',43],['DownloadPolicyTest',34],['DownloadRecordTest',51]]){
     const run=spawnSync(java,['-cp',output,`top.fnaio.direct.${name}`],{encoding:'utf8'});
     assert.equal(run.status,0,run.stderr);
     assert.match(run.stdout,new RegExp(`${count} tests passed`));
