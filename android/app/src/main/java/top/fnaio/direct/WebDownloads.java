@@ -72,7 +72,7 @@ public final class WebDownloads {
     }
     public WebDownloads(Activity activity, WebView web, Supplier<AccessRoute> routes, Consumer<String> notice) {
         this.activity = activity; this.web = web; this.routes = routes; this.notice = notice;
-        history = new DownloadHistory(activity);
+        history = DownloadHistory.shared(activity);
         installer = new ApkInstaller(activity, notice, id -> openSaved(id, false));
         manager = new DownloadManagerDialog(activity, history, this::cancel, this::openSaved, this::browseSaved);
         try (InputStream input = activity.getAssets().open("download-capture.js"); java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {

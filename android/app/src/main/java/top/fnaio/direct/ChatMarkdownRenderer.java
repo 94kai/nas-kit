@@ -70,7 +70,7 @@ final class ChatMarkdownRenderer {
                 String[] header=cells(trim), alignment=cells(lines[i+1]);i+=2;
                 HorizontalScrollView sc=new HorizontalScrollView(activity);
                 LinearLayout table=new LinearLayout(activity);table.setOrientation(LinearLayout.VERTICAL);table.setBackgroundColor(0xFFE1E8E5);
-                int width=Math.max(dp(activity,96),maxWidth/header.length);
+                int width=Math.max(dp(activity,48),maxWidth/header.length-dp(activity,1));
                 addTableRow(activity,table,header,alignment,header.length,width,textColor,accentColor,true);
                 while(i<lines.length&&lines[i].contains("|")&&!isBlockStart(lines[i])&&!isTableStart(lines,i)){
                     addTableRow(activity,table,cells(lines[i++]),alignment,header.length,width,textColor,accentColor,false);
@@ -120,9 +120,8 @@ final class ChatMarkdownRenderer {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(activity,4);lp.bottomMargin=dp(activity,4);parent.addView(row,lp);
     }
     private static void addCode(Activity activity,LinearLayout parent,String code,int textColor,int maxWidth){
-        HorizontalScrollView scroll=new HorizontalScrollView(activity);scroll.setHorizontalScrollBarEnabled(true);scroll.setFillViewport(false);
-        TextView body=text(activity,code,13,textColor,maxWidth);body.setTypeface(Typeface.MONOSPACE);body.setBackgroundColor(CODE_BG);body.setPadding(dp(activity,10),dp(activity,8),dp(activity,10),dp(activity,8));body.setHorizontallyScrolling(true);
-        scroll.addView(body,new HorizontalScrollView.LayoutParams(-2,-2));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(activity,4);lp.bottomMargin=dp(activity,4);parent.addView(scroll,lp);
+        TextView body=text(activity,code,13,textColor,maxWidth);body.setTypeface(Typeface.MONOSPACE);body.setBackgroundColor(CODE_BG);body.setPadding(dp(activity,10),dp(activity,8),dp(activity,10),dp(activity,8));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(activity,4);lp.bottomMargin=dp(activity,4);parent.addView(body,lp);
     }
     private static TextView text(Activity activity,CharSequence content,int size,int color,int maxWidth){
         TextView view=new TextView(activity);view.setText(content);view.setTextSize(size);view.setTextColor(color);view.setIncludeFontPadding(false);view.setTextIsSelectable(true);view.setLineSpacing(dp(activity,2),1f);view.setMaxWidth(maxWidth);view.setPadding(0,dp(activity,2),0,dp(activity,3));

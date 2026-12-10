@@ -46,10 +46,13 @@ final class FeishuChat {
     private final String storeKey;
     private final JSONObject state;
     private final File imageDir;
+    private final File filesDir;
     private final Config config;
     private String token="";
     private long expires;
+    private String attachmentError="";
     private boolean checked;
+    private static final int MAX_ATTACHMENT=30*1024*1024;
 
     static final class Config {
         final String app, chat, target, open, name, workspace;
@@ -63,7 +66,7 @@ final class FeishuChat {
         String identity(){return app+":"+chat+":"+target;}
     }
     private static SharedPreferences prefs(Context context){return context.getSharedPreferences("feishu_chat",Context.MODE_PRIVATE);}
-    private static Cipher cipher(int mode,byte[] iv)throws Exception{
+    static Cipher cipher(int mode,byte[] iv)throws Exception{
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
         SecretKey key=(SecretKey)ks.getKey(ALIAS,null);
         if(key==null&&mode==Cipher.ENCRYPT_MODE){
@@ -91,11 +94,40 @@ final class FeishuChat {
             "iv",Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP),"sealed",Base64.encodeToString(sealed,Base64.NO_WRAP));
         if(!prefs(context).edit().putString("config",config.toString()).commit())throw new IOException();
     }
-    FeishuChat(Context context,Config config)throws JSONException{
-        this.config=config;prefs=prefs(context);storeKey="history:"+config.identity();
-        imageDir=new File(new File(context.getNoBackupFilesDir(),"feishu-chat-images"),config.identity());
+    FeishuChat(Context context,Config config,String topicId)throws JSONException{
+        this.config=config;prefs=prefs(context);
+        boolean legacy=topicId==null||topicId.isEmpty()||"legacy".equals(topicId);
+        storeKey=storeKey(config,topicId);
+        File images=new File(new File(context.getNoBackupFilesDir(),"feishu-chat-images"),config.identity());
+        imageDir=legacy?images:new File(images,topicId);
+        filesDir=new File(context.getNoBackupFilesDir(),"feishu-chat-files");
         state=new JSONObject(prefs.getString(storeKey,"{}"));
         if(state.optJSONArray("history")==null)state.put("history",new JSONArray());
+    }
+    private static String storeKey(Config config,String topicId){
+        boolean legacy=topicId==null||topicId.isEmpty()||"legacy".equals(topicId);
+        return "history:"+config.identity()+(legacy?"":"@"+topicId);
+    }
+    /** 进程重启后判断这个话题是否还有进行中的任务，用来恢复轮询。 */
+    static boolean hasActive(Context context,Config config,String topicId){
+        try{return new JSONObject(prefs(context).getString(storeKey(config,topicId),"{}")).optJSONObject("active")!=null;}
+        catch(Exception e){return false;}
+    }
+    /** 话题完全没发过东西（没有历史、没有进行中的任务、也没有根消息）。 */
+    static boolean isEmpty(Context context,Config config,String topicId){
+        try{
+            JSONObject state=new JSONObject(prefs(context).getString(storeKey(config,topicId),"{}"));
+            JSONArray history=state.optJSONArray("history");
+            return (history==null||history.length()==0)&&state.optJSONObject("active")==null
+                &&state.optString("lastRoot","").isEmpty();
+        }catch(Exception e){return true;}
+    }
+    /** 当前话题的根消息（新话题首次发送后才有）。 */
+    String rootId(){
+        String root=state.optString("lastRoot","");
+        if(!root.isEmpty())return root;
+        JSONObject active=state.optJSONObject("active");
+        return active==null?"":active.optString("id","");
     }
     JSONObject snapshot(){
         JSONObject task=state.optJSONObject("active");
@@ -103,7 +135,8 @@ final class FeishuChat {
         for(int i=0;i<log.length();i++)copy.put(log.opt(i));
         return obj("workspace",config.workspace,"history",copy,
             "can_reuse",!state.optString("lastRoot").isEmpty(),"phase",task==null?"idle":task.optString("phase"),
-            "turn",task==null?"":task.optString("nonce"),"question",task==null?null:task.optJSONObject("question"));
+            "turn",task==null?"":task.optString("nonce"),"question",task==null?null:task.optJSONObject("question"),
+            "attachment_error",attachmentError);
     }
     void run(String action,JSONObject input,List<byte[]> images)throws Exception{
         if("abandon".equals(action)){abandon(input);return;}
@@ -123,6 +156,12 @@ final class FeishuChat {
         prunePhotos(log);
     }
     File photoFile(String name){return PHOTO_FILE.matcher(name).matches()?new File(imageDir,name):null;}
+    File attachmentFile(JSONObject attachment){
+        String kind=attachment.optString("kind"),name=attachment.optString("file");
+        if(name.isEmpty()||name.contains("/")||name.contains("\\"))return null;
+        if("image".equals(kind))return photoFile(name);
+        File file=new File(filesDir,name);return file.isFile()?file:null;
+    }
     private JSONArray savePhotos(List<byte[]> images){
         JSONArray names=new JSONArray();
         if(images.isEmpty()||(!imageDir.isDirectory()&&!imageDir.mkdirs()))return names;
@@ -140,6 +179,11 @@ final class FeishuChat {
             JSONObject item=log.optJSONObject(i);if(item==null)continue;
             JSONArray names=item.optJSONArray("photos");
             for(int j=0;names!=null&&j<names.length();j++)kept.add(names.optString(j));
+            JSONArray attachments=item.optJSONArray("attachments");
+            for(int j=0;attachments!=null&&j<attachments.length();j++){
+                JSONObject attachment=attachments.optJSONObject(j);
+                if(attachment!=null&&"image".equals(attachment.optString("kind")))kept.add(attachment.optString("file"));
+            }
         }
         for(String name:files){File file=photoFile(name);if(file!=null&&!kept.contains(name))file.delete();}
     }
@@ -198,12 +242,14 @@ final class FeishuChat {
     }
     private void refresh()throws Exception{
         JSONObject task=state.optJSONObject("active");
-        if(task==null||!task.has("id"))return;
+        if(task==null||!task.has("id")){syncAttachments();return;}
         String id=task.getString("id");JSONObject original=message(id);validate(original);
         if(original.optBoolean("deleted")){finish("飞书中的原提问已撤回。","");return;}
         String thread=field(original,"thread_id"), root=field(original,"root_id");
         if(root.isEmpty())root=id;
         long created=original.getLong("create_time");
+        ArrayList<JSONObject> found=new ArrayList<>();
+        JSONObject completed=null;String completedRoot="",completedFallback="已完成。";
         // A newly posted root may not expose a thread ID until it has replies.
         Uri.Builder query=new Uri.Builder().appendQueryParameter("container_id_type",thread.isEmpty()?"chat":"thread")
             .appendQueryParameter("container_id",thread.isEmpty()?config.chat:thread)
@@ -218,6 +264,9 @@ final class FeishuChat {
             for(int i=0;batch!=null&&i<batch.length();i++){
                 JSONObject item=batch.getJSONObject(i);
                 if(item.optLong("create_time")<created){older=true;continue;}
+                boolean inTopic=!thread.isEmpty()||id.equals(field(item,"message_id"))||root.equals(field(item,"root_id"));
+                if(!inTopic)continue;
+                if(!config.app.equals(sender(item))&&!item.optBoolean("deleted"))collectMessageAttachments(item,found);
                 String parent=field(item,"parent_id");
                 if(!isTarget(item)||!(parent.equals(id)||(root.equals(field(item,"root_id"))&&(parent.isEmpty()||parent.equals(root)))))continue;
                 JSONObject card=card(item);
@@ -225,9 +274,14 @@ final class FeishuChat {
                 if(!taskCardSeen&&title(card).endsWith("任务过程")){
                     taskCardSeen=true;
                     String footer=footer(card);
-                    if("已完成".equals(footer)){finish(result(card,"已完成。"),root);return;}
-                    if("已失败".equals(footer)||"已取消".equals(footer)||"已停止".equals(footer)){finish(result(card,"DSH "+footer+"。"),"");return;}
+                    if("已完成".equals(footer)){
+                        completed=card;completedRoot=root;
+                    }else if("已失败".equals(footer)||"已取消".equals(footer)||"已停止".equals(footer)){
+                        completed=card;completedRoot="";completedFallback="DSH "+footer+"。";
+                    }
+                    continue;
                 }
+                if(completed!=null)continue;
                 if(pending==null){JSONObject q=question(item);if(q!=null&&!answered(task,signature(q)))pending=q;}
             }
             if(older||!data.optBoolean("has_more"))break;
@@ -238,6 +292,8 @@ final class FeishuChat {
                 .appendQueryParameter("page_size","50").appendQueryParameter("card_msg_content_type","user_card_content").appendQueryParameter("page_token",next);
             if(thread.isEmpty())query.appendQueryParameter("start_time",Long.toString(Math.max(0,created/1000-1)));
         }
+        addFoundAttachments(found);
+        if(completed!=null){finish(result(completed,completedFallback),completedRoot);return;}
         JSONObject previous=task.optJSONObject("question");
         if(pending!=null&&!thread.isEmpty()&&(previous==null||!sameQuestion(previous,pending))){
             pending.put("revision",uuid());task.put("thread",thread);task.put("question",pending);task.put("phase","needs_input");save();
@@ -246,6 +302,146 @@ final class FeishuChat {
     private void finish(String text,String root)throws IOException{
         if(!root.isEmpty())set(state,"lastRoot",root);
         state.remove("active");add("assistant",text);save();
+    }
+    /** 没有进行中的任务时，补收话题里新出现的图片/文件（打开话题、点补收时调用）。 */
+    void syncAttachments()throws Exception{
+        String root=state.optString("lastRoot","");if(root.isEmpty())return;
+        JSONObject original=message(root);
+        String thread=field(original,"thread_id"),rootId=field(original,"root_id");if(rootId.isEmpty())rootId=root;
+        long created=original.optLong("create_time",0);if(created<=0)return;
+        ArrayList<JSONObject> found=new ArrayList<>();
+        Uri.Builder query=new Uri.Builder().appendQueryParameter("container_id_type",thread.isEmpty()?"chat":"thread")
+            .appendQueryParameter("container_id",thread.isEmpty()?config.chat:thread).appendQueryParameter("sort_type","ByCreateTimeDesc")
+            .appendQueryParameter("page_size","50").appendQueryParameter("card_msg_content_type","user_card_content");
+        if(thread.isEmpty())query.appendQueryParameter("start_time",Long.toString(Math.max(0,created/1000-1)));
+        for(int page=0;page<2;page++){
+            JSONObject data=api(IM+"?"+query.build().getEncodedQuery(),null).getJSONObject("data");
+            JSONArray batch=data.optJSONArray("items");boolean older=false;
+            for(int i=0;batch!=null&&i<batch.length();i++){
+                JSONObject item=batch.getJSONObject(i);
+                if(item.optLong("create_time")<created){older=true;continue;}
+                boolean inTopic=!thread.isEmpty()||root.equals(field(item,"message_id"))||rootId.equals(field(item,"root_id"));
+                if(!inTopic)continue;
+                if(!config.app.equals(sender(item))&&!item.optBoolean("deleted"))collectMessageAttachments(item,found);
+            }
+            if(older||!data.optBoolean("has_more"))break;
+            String next=data.getString("page_token");
+            query.clearQuery().appendQueryParameter("container_id_type",thread.isEmpty()?"chat":"thread")
+                .appendQueryParameter("container_id",thread.isEmpty()?config.chat:thread).appendQueryParameter("sort_type","ByCreateTimeDesc")
+                .appendQueryParameter("page_size","50").appendQueryParameter("card_msg_content_type","user_card_content").appendQueryParameter("page_token",next);
+            if(thread.isEmpty())query.appendQueryParameter("start_time",Long.toString(Math.max(0,created/1000-1)));
+        }
+        addFoundAttachments(found);
+    }
+    private void collectMessageAttachments(JSONObject item,ArrayList<JSONObject> out){
+        String type=field(item,"msg_type");
+        if("interactive".equals(type))return;
+        JSONObject body=messageBody(item);if(body==null)return;
+        String message=field(item,"message_id"),from=isTarget(item)?"assistant":"user";
+        if("image".equals(type))addAttachment(out,message,"image",field(body,"image_key"),"图片",from);
+        else if("file".equals(type))addAttachment(out,message,"file",field(body,"file_key"),field(body,"file_name"),from);
+        else if("post".equals(type)){JSONObject zh=body.optJSONObject("zh_cn");if(zh!=null)collectPostImages(zh.opt("content"),message,out,from);}
+    }
+    private static JSONObject messageBody(JSONObject item){
+        try{JSONObject body=item.optJSONObject("body");String content=body==null?"":body.optString("content","");return content.isEmpty()?null:new JSONObject(content);}
+        catch(Exception e){return null;}
+    }
+    private void collectPostImages(Object node,String message,ArrayList<JSONObject> out,String from){
+        if(node instanceof JSONArray){JSONArray all=(JSONArray)node;for(int i=0;i<all.length();i++)collectPostImages(all.opt(i),message,out,from);}
+        else if(node instanceof JSONObject){JSONObject element=(JSONObject)node;
+            if("img".equals(field(element,"tag")))addAttachment(out,message,"image",field(element,"image_key"),"图片",from);
+            for(String key:new String[]{"content","elements","columns"})collectPostImages(element.opt(key),message,out,from);
+        }
+    }
+    private void addAttachment(ArrayList<JSONObject> out,String message,String kind,String key,String name,String from){
+        if(key==null||key.isEmpty())return;
+        String seenKey=message+":"+key;if(seen(seenKey))return;
+        if(containsAttachment(out,seenKey))return;
+        try{
+            byte[] bytes=download(kind,message,key);
+            String file;
+            if("image".equals(kind)){
+                if(!imageDir.isDirectory()&&!imageDir.mkdirs())return;
+                file=uuid()+".jpg";
+                try(FileOutputStream stream=new FileOutputStream(new File(imageDir,file))){stream.write(bytes);}
+            }else{
+                if(!filesDir.isDirectory()&&!filesDir.mkdirs())return;
+                file=uuid()+"_"+safeName(name);
+                try(FileOutputStream stream=new FileOutputStream(new File(filesDir,file))){stream.write(bytes);}
+            }
+            JSONObject attachment=obj("kind",kind,"file",file,"name",name==null||name.isEmpty()?("image".equals(kind)?"图片":"文件"):name,
+                "size",bytes.length,"key",key,"message",message,"from",from);
+            out.add(attachment);
+            attachmentError="";
+        }catch(Exception e){
+            String reason=e.getMessage();
+            attachmentError=reason==null||reason.trim().isEmpty()?"飞书附件下载失败":reason;
+        }
+    }
+    private static boolean containsAttachment(ArrayList<JSONObject> out,String seenKey){
+        for(JSONObject attachment:out)
+            if(seenKey.equals(attachment.optString("message")+":"+attachment.optString("key")))return true;
+        return false;
+    }
+    private void addFoundAttachments(ArrayList<JSONObject> found)throws IOException{
+        if(found.isEmpty())return;
+        java.util.Collections.reverse(found);
+        java.util.LinkedHashMap<String,JSONObject> groups=new java.util.LinkedHashMap<>();
+        for(JSONObject attachment:found){
+            String message=attachment.optString("message");
+            String key=message.isEmpty()?attachment.optString("key"):message;
+            JSONObject item=groups.get(key);
+            if(item==null){item=obj("role","attachment","text","","from",attachment.optString("from","assistant"));set(item,"attachments",new JSONArray());groups.put(key,item);}
+            item.optJSONArray("attachments").put(attachment);
+            markSeen(attachment.optString("message")+":"+attachment.optString("key"));
+        }
+        for(JSONObject item:groups.values())state.optJSONArray("history").put(item);
+        save();
+    }
+    private static String safeName(String name){
+        String cleaned=name==null?"":name.trim().replaceAll("[\\\\/:*?\"<>|\\s]+","_");
+        if(cleaned.length()>60)cleaned=cleaned.substring(0,60);
+        return cleaned.isEmpty()?"file":cleaned;
+    }
+    private boolean seen(String key){
+        JSONArray seen=state.optJSONArray("seen");
+        for(int i=0;seen!=null&&i<seen.length();i++)if(key.equals(seen.optString(i)))return true;
+        return false;
+    }
+    private void markSeen(String key){
+        try{
+            JSONArray seen=state.optJSONArray("seen");if(seen==null){seen=new JSONArray();state.put("seen",seen);}
+            seen.put(key);while(seen.length()>200)seen.remove(0);
+        }catch(JSONException ignored){}
+    }
+    private byte[] download(String kind,String message,String key)throws Exception{
+        authenticate();
+        String path="/im/v1/messages/"+message+"/resources/"+URLEncoder.encode(key,"UTF-8")+"?type="+("image".equals(kind)?"image":"file");
+        HttpsURLConnection connection=(HttpsURLConnection)new URL(API+path).openConnection();
+        try{
+            connection.setInstanceFollowRedirects(true);connection.setConnectTimeout(12000);connection.setReadTimeout(30000);
+            connection.setRequestProperty("Authorization","Bearer "+token);connection.setRequestProperty("Accept","*/*");
+            int status=connection.getResponseCode();
+            if(status!=200){
+                String detail="";
+                try(InputStream in=connection.getErrorStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                    if(in!=null){
+                        byte[] buffer=new byte[1024];int n;
+                        while((n=in.read(buffer))!=-1&&out.size()<4096)out.write(buffer,0,Math.min(n,4096-out.size()));
+                    }
+                    if(out.size()>0){
+                        JSONObject error=new JSONObject(out.toString("UTF-8"));
+                        detail=" code "+error.optInt("code")+": "+error.optString("msg");
+                    }
+                }catch(Exception ignored){}
+                throw new Problem("飞书附件下载失败（HTTP "+status+detail+"）。",false);
+            }
+            try(InputStream in=connection.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                byte[] buffer=new byte[8192];int n;
+                while((n=in.read(buffer))!=-1){if(out.size()+n>MAX_ATTACHMENT)throw new IOException();out.write(buffer,0,n);}
+                return out.toByteArray();
+            }
+        }finally{connection.disconnect();}
     }
     private boolean isTarget(JSONObject item){return config.target.equals(sender(item))&&config.chat.equals(field(item,"chat_id"))&&!item.optBoolean("deleted");}
     private String sender(JSONObject item){JSONObject sender=item.optJSONObject("sender");return sender==null?"":field(sender,"id");}
@@ -390,15 +586,39 @@ final class FeishuChat {
     }
     private static String result(JSONObject card,String fallback){
         ArrayList<String> parts=new ArrayList<>();JSONArray all=elements(card);
-        for(int i=0;all!=null&&i<all.length()-1;i++)collectResult(all.opt(i),parts);
-        return parts.isEmpty()?fallback:String.join("\n\n",parts);
+        for(int i=0;all!=null&&i<all.length();i++){
+            if(i==all.length()-1&&isStatusElement(all.optJSONObject(i)))continue;
+            collectResult(all.opt(i),parts);
+        }
+        String joined=String.join("\n\n",parts).replaceAll("(?m)^\\s*[*_\\s]*已完成[*_\\s]*\\s*$","").trim();
+        return joined.isEmpty()?fallback:joined;
+    }
+    /** 卡片最后一个元素通常是「已完成」这类页脚，不能把它当成正文一起跳过。 */
+    private static boolean isStatusElement(JSONObject element){
+        if(element==null)return false;
+        String tag=field(element,"tag");
+        if(!"markdown".equals(tag)&&!"plain_text".equals(tag)&&!"lark_md".equals(tag))return false;
+        String content=element.optString("content","").replaceAll("[*_\\s]","");
+        return "已完成".equals(content)||"已失败".equals(content)||"已取消".equals(content)||"已停止".equals(content);
     }
     private static void collectResult(Object node,ArrayList<String> parts){
         if(node instanceof JSONArray){JSONArray all=(JSONArray)node;for(int i=0;i<all.length();i++)collectResult(all.opt(i),parts);}
         else if(node instanceof JSONObject){JSONObject item=(JSONObject)node;String tag=field(item,"tag");if("collapsible_panel".equals(tag))return;
-            String content=field(item,"content");if(("markdown".equals(tag)||"plain_text".equals(tag)||"lark_md".equals(tag))&&!content.trim().isEmpty())parts.add(content);
+            String content=field(item,"content");if(("markdown".equals(tag)||"plain_text".equals(tag)||"lark_md".equals(tag))&&!content.trim().isEmpty())parts.add(balanceFences(content));
             for(String key:new String[]{"elements","columns","text"})collectResult(item.opt(key),parts);
         }
+    }
+    /** 飞书卡片按元素分别渲染 Markdown；跨元素拼接时给没闭合的代码块补上结尾。 */
+    private static String balanceFences(String content){
+        int open=0;String fence="";
+        for(String line:content.split("\n",-1)){
+            String trim=line.trim();
+            if(!trim.startsWith("```")&&!trim.startsWith("~~~"))continue;
+            String mark=trim.substring(0,3);
+            if(open==0){open=1;fence=mark;}
+            else if(mark.equals(fence))open=0;
+        }
+        return open==0?content:content+(content.endsWith("\n")?"":"\n")+fence;
     }
     private static String signature(JSONObject q){JSONObject copy=obj("id",field(q,"id"),"heading",field(q,"heading"),"question",field(q,"question"),
         "options",q.optJSONArray("options"),"index",field(q,"question_index"),"total",field(q,"question_total"));return copy.toString();}

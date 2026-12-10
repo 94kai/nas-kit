@@ -12,11 +12,16 @@ import org.json.JSONObject;
 /** Bounded app-private metadata; the actual files remain at user-selected document URIs. */
 public final class DownloadHistory {
     private static final int MAX_RECORDS = 100;
+    private static DownloadHistory shared;
     private final Context context;
     private final SharedPreferences preferences;
     private final List<DownloadRecord> records = new ArrayList<>();
     private long lastPersist;
-    public DownloadHistory(Context context) {
+    public static synchronized DownloadHistory shared(Context context) {
+        if (shared == null) shared = new DownloadHistory(context.getApplicationContext());
+        return shared;
+    }
+    private DownloadHistory(Context context) {
         this.context = context.getApplicationContext();
         preferences = context.getSharedPreferences("download_history", Context.MODE_PRIVATE);
         String saved = preferences.getString("records", "[]");

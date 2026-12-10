@@ -1,12 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 离开聊天入口后，DSH 回复/追问用本地通知提醒；后台轮询期间短暂持有唤醒锁。 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 等待聊天结果时用前台服务保住后台轮询，避免进程被系统冻结。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 截图提示只读系统截图：Android 13+ 仅图片；旧系统用旧权限并限定到 12L。 -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <application android:label="@string/app_name" android:icon="@mipmap/ic_entry_agent" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:usesCleartextTraffic="true" android:networkSecurityConfig="@xml/network_security_config" android:supportsRtl="true">
         <provider android:name=".ChatCameraProvider" android:authorities="${applicationId}.chat-camera" android:exported="false" android:grantUriPermissions="true" />
+        <provider android:name=".ChatFileProvider" android:authorities="${applicationId}.chat-files" android:exported="false" android:grantUriPermissions="true" />
+        <service android:name=".ChatWaitService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="dataSync" />
         <!-- MainActivity 只是 Agent/工具箱共用的基类，不注册为 Activity，避免旧版快捷方式残留。 -->
         <activity tools:ignore="UnusedAttribute" android:name=".AgentActivity" android:exported="true" android:launchMode="singleTask" android:taskAffinity="top.fnaio.direct.agent" android:label="Agent" android:icon="@mipmap/ic_entry_agent" android:windowSoftInputMode="adjustResize" android:enableOnBackInvokedCallback="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboardHidden">
             <intent-filter>
