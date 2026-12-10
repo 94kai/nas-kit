@@ -297,7 +297,7 @@ final class ChatManager {
     }
 
     @SuppressLint({"MissingPermission", "NotificationPermission"})
-    void notifyResult(ChatControl control, String title, String text) {
+    void notifyResult(ChatControl control, String title, String text, int icon) {
         if (Build.VERSION.SDK_INT >= 33
             && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             return;
@@ -308,20 +308,24 @@ final class ChatManager {
         String body = (label.isEmpty() ? "" : label + " · ")
             + ("新话题".equals(topic) ? "" : topic + " · ") + text;
         if (body.length() > 1500) body = body.substring(0, 1500) + "…";
+        int color = icon == R.drawable.ic_notify_fail ? 0xFFB4433A
+            : icon == R.drawable.ic_notify_question ? 0xFFB7791F
+            : icon == R.drawable.ic_notify_ended ? 0xFF6B7A74 : 0xFF1A846A;
         PendingIntent open = PendingIntent.getActivity(context, notificationId(control), new Intent(context, RelayChatActivity.class)
                 .setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 .putExtra("workspace", control.workspaceId()).putExtra("topic", control.topicId())
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder = new Notification.Builder(context, RESULT_CHANNEL)
-            .setSmallIcon(R.drawable.ic_notify_chat)
+            .setSmallIcon(icon)
+            .setLargeIcon(ChatWaitService.largeIcon(context,icon,color))
             .setContentTitle(title)
             .setContentText(body.length() > 100 ? body.substring(0, 100) + "…" : body)
             .setStyle(new Notification.BigTextStyle().bigText(body))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_MESSAGE)
-            .setColor(0xFF08675A);
+            .setColor(color);
         manager.notify(notificationId(control), builder.build());
     }
 

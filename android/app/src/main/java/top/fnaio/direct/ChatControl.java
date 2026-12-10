@@ -101,10 +101,10 @@ final class ChatControl {
                 if (!write) synced = problem.isEmpty();
                 derive();
                 manager.onTopicUpdated(this);
+                schedule();
                 if (!manager.isVisible(workspaceId, topicId) && problem.isEmpty())
                     detect(response, beforeTail, beforeQuestion);
                 emit();
-                schedule();
                 if (callback != null) callback.done(problem, !before.equals(history()));
             });
         });
@@ -182,14 +182,21 @@ final class ChatControl {
     private void notifyReply(String text) {
         String body = plain(text);
         if (body.isEmpty()) body = "打开聊天查看";
-        String title = text.startsWith("DSH 已失败") ? "❌ DSH 任务失败"
-            : text.startsWith("DSH 已取消") || text.startsWith("DSH 已停止") ? "⏸ DSH 任务已结束" : "✅ DSH 已完成";
-        manager.notifyResult(this, title, body);
+        String title;
+        int icon;
+        if (text.startsWith("DSH 已失败")) {
+            title = "❌ DSH 任务失败"; icon = R.drawable.ic_notify_fail;
+        } else if (text.startsWith("DSH 已取消") || text.startsWith("DSH 已停止")) {
+            title = "⏸ DSH 任务已结束"; icon = R.drawable.ic_notify_ended;
+        } else {
+            title = "✅ DSH 已完成"; icon = R.drawable.ic_notify_done;
+        }
+        manager.notifyResult(this, title, body, icon);
     }
     private void notifyQuestion(JSONObject value) {
         String heading = value.optString("heading", ""), detail = value.optString("question", "");
         String text = heading.isEmpty() ? detail : (detail.isEmpty() || detail.equals(heading) ? heading : heading + "\n" + detail);
-        manager.notifyResult(this, "⏸ DSH 等你回答", plain(text));
+        manager.notifyResult(this, "⏸ DSH 等你回答", plain(text), R.drawable.ic_notify_question);
     }
 
     void dispose() {

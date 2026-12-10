@@ -8,6 +8,10 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.drawable.Drawable;
 import android.os.IBinder;
 
 /**
@@ -32,18 +36,34 @@ public final class ChatWaitService extends Service {
         NotificationManager manager=context.getSystemService(NotificationManager.class);
         if(manager!=null)manager.notify(ID,notification(context,status));
     }
+    static Bitmap largeIcon(Context context,int drawable,int color){
+        int size=Math.max(96,Math.round(64*context.getResources().getDisplayMetrics().density));
+        Bitmap bitmap=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
+        Canvas canvas=new Canvas(bitmap);
+        Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);paint.setColor(color);
+        canvas.drawCircle(size/2f,size/2f,size/2f,paint);
+        Drawable icon=context.getDrawable(drawable);
+        if(icon!=null){
+            int inset=size/4;
+            icon.setBounds(inset,inset,size-inset,size-inset);
+            icon.draw(canvas);
+        }
+        return bitmap;
+    }
     private static Notification notification(Context context,String status){
         PendingIntent open=PendingIntent.getActivity(context,0,new Intent(context,RelayChatActivity.class)
                 .setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
             PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder=new Notification.Builder(context,CHANNEL)
-            .setSmallIcon(R.drawable.ic_notify_chat)
+            .setSmallIcon(R.drawable.ic_notify_wait)
+            .setLargeIcon(largeIcon(context,R.drawable.ic_notify_wait,0xFF08675A))
             .setContentTitle("DSH 正在处理")
             .setContentText(status==null||status.isEmpty()?"有结果会通知你":status)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setProgress(0,0,true)
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setColor(0xFF08675A);
