@@ -86,6 +86,7 @@ public final class RelayChatActivity extends Activity {
     private File pendingSaveFile;
     private String pendingSaveName, pendingSaveMime;
     private DownloadManagerDialog downloadManager;
+    private ApkInstaller apkInstaller;
     private Uri cameraPhoto;
     private ScrollView scroll;
     private HorizontalScrollView imageDrafts;
@@ -170,6 +171,7 @@ public final class RelayChatActivity extends Activity {
         if(control!=null)control.removeListener(changed);
         if(manager!=null)manager.setForeground(false);
         if(downloadManager!=null){downloadManager.close();downloadManager=null;}
+        if(apkInstaller!=null){apkInstaller.close();apkInstaller=null;}
         handler.removeCallbacksAndMessages(null);imageIo.shutdownNow();previewIo.shutdownNow();super.onDestroy();
     }
 
@@ -585,6 +587,7 @@ public final class RelayChatActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(apkInstaller!=null&&apkInstaller.activityResult(request))return;
         if(request==SAVE_ATTACHMENT){finishSave(result,data);return;}
         if(request==TAKE_PHOTO){
             Uri output=cameraPhoto;cameraPhoto=null;
@@ -866,7 +869,8 @@ public final class RelayChatActivity extends Activity {
         texts.addView(text(fileSize(attachment.optLong("size"))+" · 点击打开",11,MUTED,false));
         line.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
         File local=control==null?null:control.client().attachmentFile(attachment);
-        TextView save=text("保存",12,TEAL,true);save.setGravity(Gravity.CENTER);
+        boolean apk=name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk");
+        TextView save=text(apk?"安装":"保存",12,TEAL,true);save.setGravity(Gravity.CENTER);
         save.setBackground(surface(MINT,8,0));save.setPadding(dp(9),dp(5),dp(9),dp(5));
         save.setOnClickListener(v->{if(local!=null)saveAttachment(local,name,fileMime(name));});
         line.addView(save,new LinearLayout.LayoutParams(-2,-2));
@@ -928,15 +932,63 @@ public final class RelayChatActivity extends Activity {
     }
     private void saveAttachment(File file,String name,String mime){
         if(file==null||!file.isFile()){Toast.makeText(this,"本机没有这个附件",Toast.LENGTH_SHORT).show();return;}
-        pendingSaveFile=file;pendingSaveName=name;pendingSaveMime=mime;
+        String safeName=DownloadPolicy.safeName(name);
+        if(DownloadStorage.available()){saveToDownloads(file,safeName,mime);return;}
+        // Android 9 及以下没有免权限的公共下载目录，只能让用户选一次位置。
+        pendingSaveFile=file;pendingSaveName=safeName;pendingSaveMime=mime;
         Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-            .setType(mime).putExtra(Intent.EXTRA_TITLE,DownloadPolicy.safeName(name));
+            .setType(mime).putExtra(Intent.EXTRA_TITLE,safeName);
         try{startActivityForResult(intent,SAVE_ATTACHMENT);}
         catch(android.content.ActivityNotFoundException e){
             pendingSaveFile=null;pendingSaveName=null;pendingSaveMime=null;
             Toast.makeText(this,"设备没有可用的文件保存器",Toast.LENGTH_SHORT).show();
         }
+    }
+    /** 聊天附件直接写进公共「下载/DSH」，不再弹系统另存为。 */
+    private void saveToDownloads(File file,String name,String mime){
+        Toast.makeText(this,"正在保存到「"+DownloadStorage.label()+"」",Toast.LENGTH_SHORT).show();
+        imageIo.execute(()->{
+            DownloadHistory history=DownloadHistory.shared(this);
+            String id=history.add(name,mime,file.length());
+            history.progress(id,DownloadRecord.State.DOWNLOADING,0,file.length(),0);
+            Uri uri=null;
+            try{
+                DownloadStorage.Target target=DownloadStorage.create(getContentResolver(),name,mime);
+                uri=target.uri;
+                history.destination(id,uri.toString(),target.name);
+                long copied=0;
+                try(InputStream in=new FileInputStream(file);OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+                    if(out==null)throw new IOException();
+                    byte[] buffer=new byte[65536];int count;
+                    while((count=in.read(buffer))!=-1){out.write(buffer,0,count);copied+=count;}
+                }
+                DownloadStorage.publish(getContentResolver(),uri);
+                history.finish(id,DownloadRecord.State.COMPLETED,"",copied);
+                handler.post(()->{if(!isDestroyed())showSavedDialog(id);});
+            }catch(Exception e){
+                if(uri!=null)DownloadStorage.discard(getContentResolver(),uri);
+                history.finish(id,DownloadRecord.State.FAILED,"保存失败，请检查存储空间",0);
+                handler.post(()->{if(!isDestroyed())Toast.makeText(this,"保存失败，请检查存储空间",Toast.LENGTH_SHORT).show();});
+            }
+        });
+    }
+    private void showSavedDialog(String id){
+        DownloadRecord record=DownloadHistory.shared(this).get(id);
+        if(record==null)return;
+        DownloadResultDialog.show(this,record.name,record.isApk(),DownloadStorage.label(),
+            ()->openDownload(id,true),()->installDownload(id));
+    }
+    private void installDownload(String id){
+        DownloadRecord record=DownloadHistory.shared(this).get(id);
+        if(record==null||!record.canOpen()){Toast.makeText(this,"文件已移动或删除",Toast.LENGTH_SHORT).show();return;}
+        ApkInstaller installer=apkInstaller();
+        installer.install(id,Uri.parse(record.destination));
+    }
+    private ApkInstaller apkInstaller(){
+        if(apkInstaller==null)apkInstaller=new ApkInstaller(this,
+            message->Toast.makeText(this,message,Toast.LENGTH_LONG).show(),this::installDownload);
+        return apkInstaller;
     }
     private void finishSave(int result,Intent data){
         File file=pendingSaveFile;String name=pendingSaveName,mime=pendingSaveMime;

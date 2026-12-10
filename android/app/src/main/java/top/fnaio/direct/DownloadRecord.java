@@ -63,7 +63,7 @@ public final class DownloadRecord {
     }
     public String statusText() {
         switch (state) {
-            case WAITING: return "选择保存位置";
+            case WAITING: return "准备中";
             case DOWNLOADING: return "下载中";
             case SAVING: return "保存到目标位置";
             case COMPLETED: return "已完成";

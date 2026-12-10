@@ -73,5 +73,5 @@ test('管理页显示实时阶段进度并支持打开分享和取消，文件�
   assert.match(ui,/DownloadRecord\.formatBytes/);
   assert.match(ui,/record\.canOpen\(\)/);
   assert.match(ui,/只移除这条记录，实际文件不会删除/);
-  assert.match(ui,/升级前下载的文件请在系统文件管理器中查看/);
+  assert.match(ui,/新下载的文件保存在「下载\/DSH」/);
 });

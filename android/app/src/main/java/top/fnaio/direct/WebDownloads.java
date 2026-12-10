@@ -3,7 +3,6 @@ package top.fnaio.direct;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
-import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
 import android.content.Intent;
 import android.net.Uri;
@@ -62,6 +61,7 @@ public final class WebDownloads {
         Uri destination;
         long offset, savedSize;
         String recordId;
+        boolean auto;
         Pending(boolean local, AccessRoute route, String url, String name, String mime, String agent, String key, String id, int document, long size) {
             this.local = local; this.route = route; this.url = url; this.name = name; this.mime = mime;
             this.userAgent = agent; this.jsKey = key; this.id = id; this.document = document; this.size = size;
@@ -182,6 +182,14 @@ public final class WebDownloads {
     }
     private void chooseDestination(Pending task) {
         task.recordId = history.add(task.name, task.mime, task.size);
+        if (DownloadStorage.available()) {
+            // Android 10+ 直接写入公共「下载/DSH」，不再弹系统另存为。
+            task.auto = true;
+            history.progress(task.recordId, DownloadRecord.State.DOWNLOADING, 0, task.size, 0);
+            notice.accept("正在下载，完成后自动保存到「" + DownloadStorage.label() + "」");
+            startDownload(task);
+            return;
+        }
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                 .setType(task.mime).putExtra(Intent.EXTRA_TITLE, task.name);
@@ -208,17 +216,17 @@ public final class WebDownloads {
         history.destination(task.recordId, destination.toString(), null);
         history.progress(task.recordId, DownloadRecord.State.DOWNLOADING, 0, task.size, 0);
         notice.accept("正在下载并保存，可在悬浮球的下载管理中查看进度");
+        startDownload(task);
+        return true;
+    }
+    private void startDownload(Pending task) {
         worker.execute(() -> {
             try {
-                try (android.database.Cursor cursor = activity.getContentResolver().query(destination, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-                    if (cursor != null && cursor.moveToFirst()) history.destination(task.recordId, destination.toString(), cursor.getString(0));
-                } catch (Exception ignored) {}
                 task.temp = File.createTempFile("aio-download-", ".part", activity.getCacheDir());
                 if (task.local) handler.post(() -> { if (current(task)) readChunk(task); else fail(task, "页面已变化，下载已取消"); });
                 else downloadHttp(task);
             } catch (Exception e) { handler.post(() -> fail(task, "无法创建下载缓存，请检查存储空间")); }
         });
-        return true;
     }
     private void readChunk(Pending task) {
         if (!current(task)) { fail(task, "网页已变化，下载已取消"); return; }
@@ -305,13 +313,22 @@ public final class WebDownloads {
         } catch (DownloadFailure e) { handler.post(() -> fail(task, e.getMessage())); }
         catch (Exception e) { handler.post(() -> fail(task, "下载失败，请检查网络、证书、登录状态或存储空间")); }
     }
-    /** Write to the user-selected document only after a complete download has been staged. */
+    /** Publish the staged download only after it is complete: 下载/DSH or the user-selected document. */
     private void save(Pending task) {
+        Uri created = null;
         try {
             if (task.cancelled.get()) return;
             task.savedSize = task.temp.length();
             history.progress(task.recordId, DownloadRecord.State.SAVING, task.savedSize, task.savedSize, 0);
-            try (InputStream input = new FileInputStream(task.temp); OutputStream output = activity.getContentResolver().openOutputStream(task.destination, "wt")) {
+            Uri destination = task.destination;
+            if (task.auto) {
+                DownloadStorage.Target target = DownloadStorage.create(activity.getContentResolver(), task.name, task.mime);
+                destination = target.uri; created = destination;
+                task.destination = destination;
+                if (task.cancelled.get()) throw new java.io.IOException();
+                history.destination(task.recordId, destination.toString(), target.name);
+            }
+            try (InputStream input = new FileInputStream(task.temp); OutputStream output = activity.getContentResolver().openOutputStream(destination, "wt")) {
                 if (output == null) throw new java.io.IOException();
                 byte[] buffer = new byte[65536]; int count; long copied = 0;
                 while ((count = input.read(buffer)) != -1) {
@@ -320,18 +337,29 @@ public final class WebDownloads {
                     history.progress(task.recordId, DownloadRecord.State.SAVING, task.savedSize, task.savedSize, copied);
                 }
             }
+            if (task.auto) DownloadStorage.publish(activity.getContentResolver(), destination);
             history.finish(task.recordId, DownloadRecord.State.COMPLETED, "", task.savedSize);
-            handler.post(() -> complete(task, "文件已保存，可在下载管理中打开"));
-        } catch (Exception e) { handler.post(() -> fail(task, "保存失败，请检查目标位置；已创建的空白或不完整文件可手动删除")); }
+            handler.post(() -> complete(task));
+        } catch (Exception e) {
+            if (created != null) DownloadStorage.discard(activity.getContentResolver(), created);
+            handler.post(() -> fail(task, "保存失败，请检查存储空间；已创建的空白或不完整文件可手动删除"));
+        }
         finally { cleanup(task); }
     }
     private void release(String jsKey, String id) {
         if (!destroyed && jsKey != null && jsKey.equals(key)) evaluate(jsKey, "release(" + JSONObject.quote(id) + ")", ignored -> {});
     }
-    private void complete(Pending task, String message) {
+    private void complete(Pending task) {
         if (pending != task) return;
         if (task.local) release(task.jsKey, task.id);
-        pending = null; notice.accept(message); schedule(500);
+        pending = null;
+        DownloadRecord record = history.get(task.recordId);
+        String location = task.auto ? DownloadStorage.label() : "你选择的位置";
+        if (resumed && !destroyed && record != null && record.canOpen())
+            DownloadResultDialog.show(activity, record.name, record.isApk(), location,
+                    () -> openSaved(record.id, true), () -> openSaved(record.id, false));
+        else if (!destroyed) notice.accept("文件已保存到「" + location + "」，可在下载管理中打开");
+        schedule(500);
     }
     private void fail(Pending task, String message) {
         task.cancelled.set(true);

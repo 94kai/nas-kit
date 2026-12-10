@@ -97,7 +97,7 @@ test('下载导航留在旧文档时，重新安装钩子不重复劫持点击',
   assert.equal(p.context.replacement.info().name,'new.txt');
   assert.equal(p.api.info(),null);
 });
-test('下载使用用户保存器、同服务 Cookie 和受限重定向，无原生 JS 桥或广泛存储权限',async()=>{
+test('下载自动保存到公共下载目录（旧系统回退用户保存器），保留同服务 Cookie 和受限重定向，无原生 JS 桥或广泛存储权限',async()=>{
   const native=await readFile(new URL('app/src/main/java/top/fnaio/direct/WebDownloads.java',root),'utf8');
   const manifest=await readFile(new URL('app/src/main/AndroidManifest.xml',root),'utf8');
   assert.match(native,/setDownloadListener/);
