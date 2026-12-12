@@ -24,6 +24,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebBackForwardList;
@@ -99,6 +100,7 @@ public class MainActivity extends Activity {
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        TaskCards.apply(this);
         preferences = getSharedPreferences("endpoint", MODE_PRIVATE);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.WHITE);
@@ -349,11 +351,45 @@ public class MainActivity extends Activity {
                 ssl.cancel();
                 if (view == web) notice("证书校验失败，已阻止连接；请检查设备时间和证书");
             }
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                replacePage(view);
+                return true;
+            }
         });
         return page;
     }
 
+    /**
+     * 渲染进程被系统回收后 WebView 已经不能再用。框架默认不处理就等于杀掉整个 App（回来就是冷启动），
+     * 这里换一个新的 WebView 回到原地址：DOM 在渲染进程里拿不回来，整页仍会重新加载，
+     * 但不会丢入口列表、会话地址和正在跑的页面栈。
+     */
+    private void replacePage(WebView dead) {
+        String entry = pageEntries.remove(dead);
+        if (entry == null) return;
+        String url = dead.getUrl();
+        boolean current = dead == web;
+        if (current) content.removeView(dead);
+        pages.values().remove(dead);
+        dead.stopLoading();
+        dead.destroy();
+        if (destroyed) return;
+        WebView page = createPage();
+        pages.put(entry, page);
+        pageEntries.put(page, entry);
+        if (current) {
+            web = page;
+            content.addView(page, 0, new FrameLayout.LayoutParams(-1, -1));
+            downloads.bind(page);
+            if (active) resumeCurrentPage();
+            notice("网页进程被系统回收，已重新加载当前页面");
+        }
+        if (url != null && !url.isEmpty()) page.loadUrl(url);
+        trimPages();
+    }
+
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+
     private String readAsset(String name) {
         try (InputStream input = getAssets().open(name); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192];
@@ -944,6 +980,10 @@ public class MainActivity extends Activity {
                 return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
             }
             @Override public void onReceivedSslError(WebView view, SslErrorHandler ssl, SslError error) { ssl.cancel(); handler.post(close); }
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                handler.post(close);
+                return true;
+            }
         });
         ((WebView.WebViewTransport) result.obj).setWebView(popup); result.sendToTarget();
         handler.postDelayed(close, 15_000);

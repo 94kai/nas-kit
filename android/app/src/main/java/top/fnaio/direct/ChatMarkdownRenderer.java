@@ -22,6 +22,9 @@ import android.view.View;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -37,15 +40,20 @@ final class ChatMarkdownRenderer {
     private ChatMarkdownRenderer(){}
 
     static void render(Activity activity,LinearLayout parent,String markdown,int textColor,int mutedColor,int accentColor,int maxWidth){
-        String source=markdown.replace("\r\n","\n").replace('\r','\n');String[] lines=source.split("\n",-1);
-        for(int i=0;i<lines.length;){
-            String line=lines[i],trim=line.trim();
+        List<String> lines=splitFences(markdown.replace("\r\n","\n").replace('\r','\n'));
+        HashMap<Integer,Integer> codeEnds=fencePairs(lines);
+        for(int i=0;i<lines.size();){
+            String line=lines.get(i),trim=line.trim();
             if(trim.isEmpty()){i++;continue;}
             if(trim.startsWith("```")||trim.startsWith("~~~")){
-                String fence=trim.substring(0,3);StringBuilder code=new StringBuilder();i++;
-                while(i<lines.length&&!lines[i].trim().startsWith(fence)){code.append(lines[i]).append('\n');i++;}
-                if(i<lines.length)i++;
-                addCode(activity,parent,code.toString(),textColor,maxWidth);continue;
+                String fence=trim.substring(0,3);int inner=trim.indexOf(fence,3);
+                if(inner>3){addCode(activity,parent,trim.substring(3,inner).trim(),textColor,maxWidth);i++;continue;}
+                Integer end=codeEnds.get(i);
+                // 落单的围栏（正文里只剩收尾那一行）按普通文字显示，不能把后面内容全吞成代码。
+                if(end==null){add(parent,text(activity,inline(activity,trim,textColor,accentColor),16,textColor,maxWidth));i++;continue;}
+                StringBuilder code=new StringBuilder();
+                for(int j=i+1;j<end;j++)code.append(lines.get(j)).append('\n');
+                addCode(activity,parent,code.toString(),textColor,maxWidth);i=end+1;continue;
             }
             Matcher heading=HEADING.matcher(trim);
             if(heading.matches()){
@@ -55,7 +63,7 @@ final class ChatMarkdownRenderer {
             if(RULE.matcher(trim).matches()){View rule=new View(activity);rule.setBackgroundColor(0xFFE1E8E5);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(activity,1));lp.topMargin=dp(activity,7);lp.bottomMargin=dp(activity,7);parent.addView(rule,lp);i++;continue;}
             if(trim.startsWith(">")){
                 StringBuilder quote=new StringBuilder();
-                while(i<lines.length&&lines[i].trim().startsWith(">")){String q=lines[i].trim().substring(1);if(q.startsWith(" "))q=q.substring(1);quote.append(q).append('\n');i++;}
+                while(i<lines.size()&&lines.get(i).trim().startsWith(">")){String q=lines.get(i).trim().substring(1);if(q.startsWith(" "))q=q.substring(1);quote.append(q).append('\n');i++;}
                 addQuote(activity,parent,quote.toString().trim(),mutedColor,accentColor,maxWidth);continue;
             }
             Matcher list=LIST.matcher(line);
@@ -67,28 +75,54 @@ final class ChatMarkdownRenderer {
                 addListItem(activity,parent,marker,item,textColor,accentColor,maxWidth,Math.min(3,indent/2));i++;continue;
             }
             if(isTableStart(lines,i)){
-                String[] header=cells(trim), alignment=cells(lines[i+1]);i+=2;
+                String[] header=cells(trim), alignment=cells(lines.get(i+1));i+=2;
                 HorizontalScrollView sc=new HorizontalScrollView(activity);
                 LinearLayout table=new LinearLayout(activity);table.setOrientation(LinearLayout.VERTICAL);table.setBackgroundColor(0xFFE1E8E5);
                 int width=Math.max(dp(activity,48),maxWidth/header.length-dp(activity,1));
                 addTableRow(activity,table,header,alignment,header.length,width,textColor,accentColor,true);
-                while(i<lines.length&&lines[i].contains("|")&&!isBlockStart(lines[i])&&!isTableStart(lines,i)){
-                    addTableRow(activity,table,cells(lines[i++]),alignment,header.length,width,textColor,accentColor,false);
+                while(i<lines.size()&&lines.get(i).contains("|")&&!isBlockStart(lines.get(i))&&!isTableStart(lines,i)){
+                    addTableRow(activity,table,cells(lines.get(i++)),alignment,header.length,width,textColor,accentColor,false);
                 }
                 sc.addView(table,new HorizontalScrollView.LayoutParams(-2,-2));
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(activity,4);lp.bottomMargin=dp(activity,4);parent.addView(sc,lp);
                 continue;
             }
             StringBuilder paragraph=new StringBuilder();
-            while(i<lines.length&&!lines[i].trim().isEmpty()&&!isBlockStart(lines[i])&&!isTableStart(lines,i)){
-                if(paragraph.length()>0)paragraph.append('\n');paragraph.append(lines[i].trim());i++;
+            while(i<lines.size()&&!lines.get(i).trim().isEmpty()&&!isBlockStart(lines.get(i))&&!isTableStart(lines,i)){
+                if(paragraph.length()>0)paragraph.append('\n');paragraph.append(lines.get(i).trim());i++;
             }
             if(paragraph.length()>0)add(parent,text(activity,inline(activity,paragraph.toString(),textColor,accentColor),16,textColor,maxWidth));
         }
     }
-    private static boolean isTableStart(String[] lines,int i){
-        return i+1<lines.length&&lines[i].contains("|")&&TABLE_SEPARATOR.matcher(lines[i+1].trim()).matches()
-            &&cells(lines[i]).length==cells(lines[i+1]).length;
+    private static boolean isTableStart(List<String> lines,int i){
+        return i+1<lines.size()&&lines.get(i).contains("|")&&TABLE_SEPARATOR.matcher(lines.get(i+1).trim()).matches()
+            &&cells(lines.get(i)).length==cells(lines.get(i+1)).length;
+    }
+
+    /** 上游（飞书卡片）常把围栏粘在正文行长尾；先拆成独立一行，围栏才能按行识别。 */
+    private static List<String> splitFences(String source){
+        ArrayList<String> out=new ArrayList<>();
+        for(String line:source.split("\n",-1))splitFence(line,out);
+        return out;
+    }
+    private static void splitFence(String line,List<String> out){
+        int at=fenceAt(line);
+        if(at<=0){out.add(line);return;}
+        String head=line.substring(0,at).trim();
+        if(head.startsWith(">")||head.startsWith("|")){out.add(line);return;}
+        out.add(line.substring(0,at));splitFence(line.substring(at),out);
+    }
+    private static int fenceAt(String line){
+        int ticks=line.indexOf("```"),tildes=line.indexOf("~~~");
+        return ticks<0?tildes:tildes<0?ticks:Math.min(ticks,tildes);
+    }
+    /** 围栏按出现顺序两两配对；奇数个时最后一个落单，由调用方当普通文字处理。 */
+    private static HashMap<Integer,Integer> fencePairs(List<String> lines){
+        ArrayList<Integer> marks=new ArrayList<>();
+        for(int i=0;i<lines.size();i++){String trim=lines.get(i).trim();if(trim.startsWith("```")||trim.startsWith("~~~"))marks.add(i);}
+        HashMap<Integer,Integer> pairs=new HashMap<>();
+        for(int k=0;k+1<marks.size();k+=2)pairs.put(marks.get(k),marks.get(k+1));
+        return pairs;
     }
 
     private static boolean isBlockStart(String line){

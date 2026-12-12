@@ -16,7 +16,7 @@
         <provider android:name=".ChatFileProvider" android:authorities="${applicationId}.chat-files" android:exported="false" android:grantUriPermissions="true" />
         <service android:name=".ChatWaitService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="dataSync" />
         <!-- MainActivity 只是 Agent/工具箱共用的基类，不注册为 Activity，避免旧版快捷方式残留。 -->
-        <activity tools:ignore="UnusedAttribute" android:name=".AgentActivity" android:exported="true" android:launchMode="singleTask" android:taskAffinity="top.fnaio.direct.agent" android:label="Agent" android:icon="@mipmap/ic_entry_agent" android:windowSoftInputMode="adjustResize" android:enableOnBackInvokedCallback="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboardHidden">
+        <activity tools:ignore="UnusedAttribute" android:name=".AgentActivity" android:exported="true" android:taskAffinity="top.fnaio.direct.agent" android:documentLaunchMode="intoExisting" android:label="Agent" android:icon="@mipmap/ic_entry_agent" android:windowSoftInputMode="adjustResize" android:enableOnBackInvokedCallback="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -29,19 +29,19 @@
                 <data android:scheme="dshagent" android:host="open" />
             </intent-filter>
         </activity>
-        <activity android:name=".RelayChatActivity" android:exported="true" android:launchMode="singleTask" android:taskAffinity="top.fnaio.direct.voice" android:label="聊天" android:icon="@mipmap/ic_entry_chat" android:roundIcon="@mipmap/ic_entry_chat" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden">
+        <activity android:name=".RelayChatActivity" android:exported="true" android:taskAffinity="top.fnaio.direct.voice" android:documentLaunchMode="intoExisting" android:label="聊天" android:icon="@mipmap/ic_entry_chat" android:roundIcon="@mipmap/ic_entry_chat" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity tools:ignore="UnusedAttribute" android:name=".ToolboxActivity" android:exported="true" android:launchMode="singleTask" android:taskAffinity="top.fnaio.direct.toolbox" android:label="工具箱" android:icon="@mipmap/ic_entry_toolbox" android:roundIcon="@mipmap/ic_entry_toolbox" android:windowSoftInputMode="adjustResize" android:enableOnBackInvokedCallback="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboardHidden">
+        <activity tools:ignore="UnusedAttribute" android:name=".ToolboxActivity" android:exported="true" android:taskAffinity="top.fnaio.direct.toolbox" android:documentLaunchMode="intoExisting" android:label="工具箱" android:icon="@mipmap/ic_entry_toolbox" android:roundIcon="@mipmap/ic_entry_toolbox" android:windowSoftInputMode="adjustResize" android:enableOnBackInvokedCallback="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity tools:ignore="UnusedAttribute" android:name=".JotActivity" android:exported="true" android:launchMode="singleTask" android:taskAffinity="top.fnaio.direct.jot" android:label="Jot" android:icon="@mipmap/ic_entry_jot" android:windowSoftInputMode="adjustResize" android:enableOnBackInvokedCallback="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboardHidden">
+        <activity tools:ignore="UnusedAttribute" android:name=".JotActivity" android:exported="true" android:taskAffinity="top.fnaio.direct.jot" android:documentLaunchMode="intoExisting" android:label="Jot" android:icon="@mipmap/ic_entry_jot" android:windowSoftInputMode="adjustResize" android:enableOnBackInvokedCallback="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

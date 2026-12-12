@@ -105,6 +105,7 @@ public final class RelayChatActivity extends Activity {
 
     @Override public void onCreate(Bundle bundle){
         super.onCreate(bundle);
+        TaskCards.apply(this);
         String capture=bundle==null?null:bundle.getString("camera_photo");
         if(capture!=null)cameraPhoto=Uri.parse(capture);
         try{
