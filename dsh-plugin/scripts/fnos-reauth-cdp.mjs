@@ -111,12 +111,13 @@ async function clickAt(cdp, s, x, y) {
   await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }, s);
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }, s);
 }
-async function clickText(cdp, s, text) {
-  const p = await evaluate(cdp, s, pageQuery(text, true, true)) || await evaluate(cdp, s, pageQuery(text, false, true));
+async function clickText(cdp, s, text, exactOnly = false) {
+  const p = await evaluate(cdp, s, pageQuery(text, true, true)) || (exactOnly ? null : await evaluate(cdp, s, pageQuery(text, false, true)));
   if (!p) throw new Error(`没找到可点中的「${text}」`);
   await clickAt(cdp, s, p.x, p.y);
   return p;
 }
+async function waitFor(pred, timeout = 3000, step = 200) { const until = Date.now() + timeout; while (Date.now() < until) { if (await pred()) return true; await sleep(step); } return false; }
 async function fill(cdp, s, placeholder, value) {
   const ok = await evaluate(cdp, s, `(()=>{const i=[...document.querySelectorAll('input,textarea')].find(i=>i.placeholder===${JSON.stringify(placeholder)}&&i.offsetParent!==null);if(!i)return false;i.focus();i.select&&i.select();return true;})()`);
   if (!ok) throw new Error(`没找到输入框「${placeholder}」`);
@@ -167,15 +168,20 @@ async function openBackup(cdp, s) {
   if (!(await bodyText(cdp, s)).includes('备份百度网盘')) throw new Error('备份列表里没有「备份百度网盘」任务');
 }
 async function openBaiduEditor(cdp, s) {
-  // 失效态：卡片上的「重新授权」直接打开编辑器；成功态（上次运行成功）卡片没有链接，走 ⋯ 菜单的「设置」。
-  try { await clickText(cdp, s, '重新授权'); }
-  catch {
-    const menu = await evaluate(cdp, s, `(()=>{const strong=[...document.querySelectorAll('strong')].find(x=>x.textContent.trim()==='备份百度网盘');if(!strong)return null;let c=strong;for(let i=0;i<6&&c&&c.querySelectorAll('button').length<2;i++)c=c.parentElement;const b=c?[...c.querySelectorAll('button')]:[];if(b.length<2)return null;const r=b[1].getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`);
-    if (!menu) throw new Error('没找到「备份百度网盘」卡片的 ⋯ 菜单按钮');
-    await clickAt(cdp, s, menu.x, menu.y); await sleep(600);
-    await clickText(cdp, s, '设置');   // 菜单项：设置 | 执行记录 | 禁用 | 删除
+  // 失效态：卡片上的「重新授权」直接打开编辑器。成功态（上次运行成功）卡片没有链接，走 ⋯ 菜单的「设置」；
+  // 页面加载后卡片会重绘一次，坐标可能失效，所以等菜单真正出现再点，整段最多重试 3 次、每次重取坐标。
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { await clickText(cdp, s, '重新授权', true); }
+    catch {
+      const menu = await evaluate(cdp, s, `(()=>{const strong=[...document.querySelectorAll('strong')].find(x=>x.textContent.trim()==='备份百度网盘');if(!strong)return null;let c=strong;for(let i=0;i<6&&c&&c.querySelectorAll('button').length<2;i++)c=c.parentElement;const b=c?[...c.querySelectorAll('button')]:[];if(b.length<2)return null;const r=b[1].getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`);
+      if (!menu) throw new Error('没找到「备份百度网盘」卡片的 ⋯ 菜单按钮');
+      await clickAt(cdp, s, menu.x, menu.y);
+      if (!(await waitFor(async () => (await evaluate(cdp, s, pageQuery('设置', true, false))).length > 0, 3000))) continue;
+      await clickText(cdp, s, '设置', true);   // 菜单项：设置 | 执行记录 | 禁用 | 删除
+    }
+    try { await waitText(cdp, s, '备份目的地位置', 8000); await sleep(300); return; } catch { await sleep(500); }
   }
-  await waitText(cdp, s, '备份目的地位置', 15000); await sleep(300);
+  throw new Error('打不开「备份百度网盘」的编辑器（⋯ → 设置 重试 3 次未成功）');
 }
 async function destinationStatus(cdp, s) {
   return evaluate(cdp, s, `(()=>{const leaf=[...document.querySelectorAll('body *')].find(e=>e.children.length===0&&e.textContent.trim()==='备份目的地位置');if(!leaf)return {state:'unknown'};let p=leaf;for(let i=0;i<4&&p;i++)p=p.parentElement;const t=p.innerText;if(t.includes('第三方授权信息失效'))return {state:'expired'};return {state:'ok',detail:t.replace(/\\s+/g,' ').slice(0,80)}})()`);
