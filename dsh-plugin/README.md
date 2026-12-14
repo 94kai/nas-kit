@@ -60,7 +60,7 @@ npm run verify # 完整执行以上步骤
 
 更新客户端后先运行构建，再按安装结果重新加载并刷新原 GUI；Host 更新若要求重启，应重启既有 DSH 服务。没有验证同一 checkout 的开发 watcher 时，不承诺热更新，也不启动替代服务器。
 
-## DSH 的 PM2 启动与重启
+## NAS 上 DSH 的 PM2 启动与重启
 
 `dsh-plugin/` 根目录的 [dsh.sh](dsh.sh) 和 [dsh-rescue.sh](dsh-rescue.sh) 是 **PM2 首次启动脚本**，不是日常重启脚本：
 
@@ -84,7 +84,7 @@ pm2 restart dsh
 pm2 restart dsh-rescue
 ```
 
-脚本固定使用本机 fnm 的 Node.js `v26.7.0` 路径，通过 `npx --yes @deepseek-ai/dsh` 启动，并指定 `--no-open`。迁移机器或变更 Node.js 安装路径时需同步调整脚本；修改脚本不会自动更新 PM2 已保存的启动配置。`pm2 save` 保存进程列表，不等于配置系统开机自启。本次仅核对脚本与 Shell 语法，未执行启动、保存或重启操作。
+PM2 分别运行 `~/.local/bin/dsh-start.sh` 和 `~/.local/bin/dsh-rescue-start.sh`。两个启动器使用本机 fnm 的 Node.js `v26.13.1`，从 `~/.local/share/dsh-runtime/current` 运行已安装的 DSH；重启不访问 npm，也不依赖 npx 缓存。更新时从官方 npm 的 `latest` 渠道确认版本，装到 `~/.local/share/dsh-runtime/releases/<版本>` 后切换 `current` 链接，再逐个重启和验证。旧的 PM2 `npx` 条目需要重新注册；只编辑首次启动脚本不会改变已有条目。NAS 的 `pm2-xuekai.service` 开机用 `pm2 resurrect` 恢复 `pm2 save` 保存的配置。
 
 ## 私人配置
 

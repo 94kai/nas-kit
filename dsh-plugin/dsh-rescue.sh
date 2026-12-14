@@ -1,11 +1,6 @@
 #!/bin/sh
-export PATH="/home/xuekai/.local/share/fnm/node-versions/v26.13.1/installation/bin:/home/xuekai/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+set -eu
+launcher="$HOME/.local/bin/dsh-rescue-start.sh"
+test -x "$launcher" || { printf 'Missing launcher: %s\n' "$launcher" >&2; exit 1; }
 
-pm2 start /home/xuekai/.local/share/fnm/node-versions/v26.13.1/installation/bin/npx \
-  --name dsh-rescue \
-  --interpreter none \
-  --time \
-  -- --yes @deepseek-ai/dsh@alpha --profile rescue \
-  --trusted-host dsh-rescue.xuekai.top:8888 \
-  --no-open \
-  --port 2008
+exec pm2 start "$launcher" --name dsh-rescue --interpreter none --time
