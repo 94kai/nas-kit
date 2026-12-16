@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 /** 可选配色。每项：强调色、悬停色、侧栏底、主背景、输入框，均为 [浅色, 深色]。 */
 const ACCENTS = {
-  // 玫瑰粉：中性的粉调，输入框比主背景再深一档（默认）
+  // 玫瑰粉：中性的粉调，输入框比主背景再深一档
   rose: {
     accent: ['#82354f', '#db94ac'],
     hover: ['#702e44', '#d47d9a'],
@@ -60,7 +60,6 @@ const ACCENTS = {
   },
 };
 
-const DEFAULT_ACCENT = 'rose';
 /** 关掉识别色、回到 DSH 原版配色的取值。 */
 const PLAIN_ACCENTS = new Set(['none', 'default', 'original']);
 const PALETTE_MARK = '/*dsh-accent:palette*/';
@@ -134,8 +133,9 @@ export function apply(ctx, config) {
   const asked = config !== null && typeof config === 'object' && typeof config.accent === 'string'
     ? config.accent.trim()
     : '';
-  if (asked !== '' && !PLAIN_ACCENTS.has(asked) && ACCENTS[asked] === undefined) {
-    ctx.logger?.warn?.(`dsh-accent: 没有 "${asked}" 这套配色，改用 ${DEFAULT_ACCENT}；可选：${Object.keys(ACCENTS).join('、')}`);
+  const palette = Object.hasOwn(ACCENTS, asked) ? ACCENTS[asked] : undefined;
+  if (asked !== '' && !PLAIN_ACCENTS.has(asked) && palette === undefined) {
+    ctx.logger?.warn?.(`dsh-accent: 没有 "${asked}" 这套配色，改用 DSH 原版配色；可选：none、${Object.keys(ACCENTS).join('、')}`);
   }
   const configured = config !== null && typeof config === 'object' && config.device !== null && typeof config.device === 'object'
     ? { name: clean(config.device.name, 16), mark: clean(config.device.mark, 8) }
@@ -145,8 +145,8 @@ export function apply(ctx, config) {
   // 每次页面请求都按当前设备名现算，设置里改完刷新就生效，不用重载插件。
   // 两段分开注入：配色那段带标记，客户端「原版」选项直接把它整条禁用，胶囊不受影响。
   ctx.on('webserver/index-inject', (table) => {
-    if (!PLAIN_ACCENTS.has(asked)) table.push({ kind: 'style', text: PALETTE_MARK + paletteCss(ACCENTS[asked] ?? ACCENTS[DEFAULT_ACCENT]) });
-    const marks = deviceCss(device, PLAIN_ACCENTS.has(asked));
+    if (palette) table.push({ kind: 'style', text: PALETTE_MARK + paletteCss(palette) });
+    const marks = deviceCss(device, !palette);
     if (marks !== '') table.push({ kind: 'style', text: DEVICE_MARK + marks });
   });
 

@@ -43,7 +43,7 @@
 - [旁边记（独立插件）](plugins/aside-note/README.md)：工作区/会话便笺、服务端持久化、原浏览器数据一次性合并与卸载前核对；2.0.0 起从工具箱抽出。
 - [手机截图贴入附件（独立插件）](plugins/shotdrop/README.md)：`@local/shotdrop`，接收 Android Agent（`android/` 0.13.0+）发来的系统截图，由打开的页面放进当前会话输入框的附件区，不自动发送；内存单槽、不落盘。
 - [右侧终端辅助按键](docs/features/terminal-touch-keys.md)：同包功能与本机内置终端扩展桥，DSH升级兼容限制。
-- [实例配色（独立插件）](plugins/accent/README.md)：`@local/dsh-accent`，按实例在 index 注入 CSS 替换六个主题 token，并在输入卡左上角挂一枚设备名小标签；配置写在各自的 profile 补丁里。
+- [实例配色（独立插件）](plugins/accent/README.md)：`@local/dsh-accent`，默认继承 DSH 官方配色；仅对 profile 显式配置的识别色在 index 注入 CSS 覆盖六个主题 token，设备名小标签独立于配色。
 - [临时问答（独立插件）](plugins/quick-chat/README.md)：侧栏顶部新建与原生新建快捷键均指向可配置的固定工作区；工作区行的「＋」不变。
 - [会话工作区标签（独立插件）](plugins/session-workspace-label/README.md)：DSH Web 左侧栏「单列表」的会话行尾显示工作区名称，不改变排序或分组视图。
 - [DSH 账号登录与切换](docs/dsh-account-login.md)：远程域名登录报 `account: protocol` 的原因、SSH 隧道登录步骤、错误对照与 SSH 转发回滚。
