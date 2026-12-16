@@ -7,11 +7,13 @@ window.__ModuleLoader__.load({
     const badge = `nas-kit-${id}`;
 
     return {
-      inject: ['slots', 'locale'],
+      inject: ['slots', 'locale', 'workspaces'],
       apply(ctx) {
         const t = ctx.locale.bind(id);
         const subscribe = (fn) => ctx.locale.subscribe(fn);
         const localeSnapshot = () => ctx.locale.getSnapshot();
+        const workspaces = ctx.workspaces.list;
+        const subscribeWorkspaces = (fn) => workspaces.subscribe(fn);
         ctx.effect(() => ctx.locale.register(id, {
           en: { defaultWorkspace: 'Default workspace', workspace: 'Workspace: {name}' },
           zh: { defaultWorkspace: '默认工作区', workspace: '工作区：{name}' },
@@ -41,9 +43,9 @@ window.__ModuleLoader__.load({
           return () => style.remove();
         });
 
-        function WorkspaceBadge({ sessionId, useWorkspaces }) {
-          const title = useWorkspaces(({ items }) =>
-            items.find((workspace) => workspace.sessionIds.includes(sessionId))?.title);
+        function WorkspaceBadge({ sessionId }) {
+          const title = useSyncExternalStore(subscribeWorkspaces, () =>
+            workspaces.getSnapshot().items.find((workspace) => workspace.sessionIds.includes(sessionId))?.title);
           useSyncExternalStore(subscribe, localeSnapshot);
           if (!title) return null;
           const name = title === 'default-workspace' ? t('defaultWorkspace') : title;
