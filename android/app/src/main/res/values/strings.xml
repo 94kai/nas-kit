@@ -1,4 +1,6 @@
 <resources>
     <string name="app_name" translatable="false">Agent</string>
     <string name="download_summary">进行中 %1$d · 已完成 %2$d · 最近 %3$d 条</string>
+    <string name="widget_agenda_label">Jot 日程</string>
+    <string name="widget_agenda_description">显示今天和明天的日程与待办</string>
 </resources>

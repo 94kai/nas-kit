@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_paper">#FFFDF8</color>
+    <color name="widget_ink">#252B27</color>
+    <color name="widget_mut">#77807A</color>
+    <color name="widget_faint">#A3AAA3</color>
+    <color name="widget_line">#E9E7DD</color>
+    <color name="widget_line2">#F0EFE7</color>
+    <color name="widget_green">#2F5D50</color>
+    <color name="widget_deep">#21443A</color>
+    <color name="widget_wash">#E7EFE9</color>
+    <color name="widget_amber">#B5742E</color>
+    <color name="widget_tomorrow_bg">#F0EFE7</color>
+</resources>

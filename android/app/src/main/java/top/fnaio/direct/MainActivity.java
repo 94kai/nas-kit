@@ -1054,10 +1054,12 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume(); active = true; resumeCurrentPage(); downloads.resume(); syncPresence(); startShotHints();
+        if (jotEntry()) AgendaWidgetProvider.refreshAll(this);
     }
     @Override protected void onPause() {
         stopShotHints(); dropPresence(); pauseCurrentPage(); active = false;
         CookieManager.getInstance().flush(); downloads.pause(); super.onPause();
+        if (jotEntry()) AgendaWidgetProvider.refreshAll(this);
     }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
