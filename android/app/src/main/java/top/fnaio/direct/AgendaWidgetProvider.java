@@ -181,17 +181,16 @@ public final class AgendaWidgetProvider extends AppWidgetProvider {
         boolean done = item.optBoolean("done", false);
         boolean today = "今天".equals(entry.day);
         boolean past = today && time.compareTo(LocalTime.now().format(HH_MM)) < 0;
-        boolean dayGray = past && !done;
 
         row.setTextViewText(R.id.row_day, today ? "今" : "明");
         row.setInt(R.id.row_day, "setBackgroundResource",
-                today && !dayGray ? R.drawable.widget_day_bg : R.drawable.widget_day_tomorrow_bg);
-        row.setTextColor(R.id.row_day, context.getColor(dayGray ? R.color.widget_faint : today ? R.color.widget_deep : R.color.widget_mut));
+                today ? R.drawable.widget_day_bg : R.drawable.widget_day_tomorrow_bg);
+        row.setTextColor(R.id.row_day, context.getColor(today ? R.color.widget_deep : R.color.widget_mut));
 
         row.setTextViewText(R.id.row_time, time);
-        row.setTextColor(R.id.row_time, context.getColor(done || past ? R.color.widget_faint : R.color.widget_green));
+        row.setTextColor(R.id.row_time, context.getColor(done ? R.color.widget_faint : past ? R.color.widget_red : R.color.widget_green));
         row.setTextViewText(R.id.row_title, title);
-        row.setTextColor(R.id.row_title, context.getColor(done ? R.color.widget_mut : past ? R.color.widget_faint : R.color.widget_ink));
+        row.setTextColor(R.id.row_title, context.getColor(done ? R.color.widget_mut : R.color.widget_ink));
         if (done) {
             row.setInt(R.id.row_title, "setPaintFlags", Paint.STRIKE_THRU_TEXT_FLAG | Paint.ANTI_ALIAS_FLAG);
         }
@@ -199,13 +198,13 @@ public final class AgendaWidgetProvider extends AppWidgetProvider {
         if ("event".equals(kind)) {
             row.setViewVisibility(R.id.row_rel, View.GONE);
             row.setImageViewResource(R.id.row_icon, R.drawable.ic_widget_star);
-            row.setInt(R.id.row_icon, "setColorFilter", context.getColor(past ? R.color.widget_faint : R.color.widget_amber));
+            row.setInt(R.id.row_icon, "setColorFilter", context.getColor(R.color.widget_amber));
         } else if ("remind".equals(kind)) {
             row.setImageViewResource(R.id.row_icon, R.drawable.ic_widget_bell);
-            row.setInt(R.id.row_icon, "setColorFilter", context.getColor(past ? R.color.widget_faint : R.color.widget_amber));
+            row.setInt(R.id.row_icon, "setColorFilter", context.getColor(R.color.widget_amber));
             row.setTextViewText(R.id.row_rel, relativeDay(item.optInt("lead", 0)));
             row.setViewVisibility(R.id.row_rel, View.VISIBLE);
-            row.setTextColor(R.id.row_rel, context.getColor(past ? R.color.widget_faint : R.color.widget_amber));
+            row.setTextColor(R.id.row_rel, context.getColor(R.color.widget_amber));
             row.setViewVisibility(R.id.row_tag, View.GONE);
         } else {
             row.setViewVisibility(R.id.row_rel, View.GONE);
