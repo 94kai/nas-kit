@@ -8,13 +8,13 @@
     android:paddingStart="10dp"
     android:paddingTop="10dp"
     android:paddingEnd="10dp"
-    android:paddingBottom="8dp">
+    android:paddingBottom="4dp">
 
     <LinearLayout
         android:id="@+id/widget_head"
         android:layout_width="match_parent"
-        android:layout_height="20dp"
-        android:layout_marginBottom="4dp"
+        android:layout_height="18dp"
+        android:layout_marginBottom="2dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -124,4 +124,15 @@
             android:textSize="12sp"
             android:visibility="gone" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/widget_updated"
+        android:layout_width="match_parent"
+        android:layout_height="12dp"
+        android:layout_marginTop="2dp"
+        android:gravity="end"
+        android:includeFontPadding="false"
+        android:singleLine="true"
+        android:textColor="@color/widget_faint"
+        android:textSize="9sp" />
 </LinearLayout>

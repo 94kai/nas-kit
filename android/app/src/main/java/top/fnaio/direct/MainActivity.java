@@ -85,7 +85,6 @@ public class MainActivity extends Activity {
     private static final int FILE_PICKER = 41;
     private static final int MEDIA_PERMISSION = 43;
     private static final int BALL_DP = 44;
-    private static final int MENU_HEIGHT_DP = 156;
     /** 页面池上限：超出后销毁最久未用的后台页面，切回它时重新加载。 */
     private static final int MAX_PAGES = 3;
     /** Activity 因折叠屏换形态或系统回收而重建时，WebView 历史与当前页面的保存键。 */
@@ -416,8 +415,10 @@ public class MainActivity extends Activity {
     private void populateMenu() {
         dropdown.addView(menuAction("⇄", linkedEntry() ? "切换链接" : "切换导航", () -> { setMenuExpanded(false); showEntryList(); }));
         dropdown.addView(menuAction("↻", "刷新当前页面", () -> { setMenuExpanded(false); refreshCurrentPage(); }));
+        if (jotEntry()) dropdown.addView(menuAction("◷", "同步与日历", () -> { setMenuExpanded(false); startActivity(new Intent(this, JotSyncActivity.class)); }));
         dropdown.addView(menuAction("↓", "下载管理", () -> { setMenuExpanded(false); downloads.showManager(); }));
     }
+    private int menuHeightDp() { return dropdown.getChildCount() * 48 + 12; }
     private void createFloatingMenu() {
         dropdown = new LinearLayout(this);
         dropdown.setOrientation(LinearLayout.VERTICAL);
@@ -428,7 +429,7 @@ public class MainActivity extends Activity {
         dropdown.setElevation(dp(6));
         dropdown.setVisibility(View.GONE);
         populateMenu();
-        content.addView(dropdown, new FrameLayout.LayoutParams(dp(208), dp(MENU_HEIGHT_DP)));
+        content.addView(dropdown, new FrameLayout.LayoutParams(dp(208), dp(menuHeightDp())));
         ball = new FloatingBall(this);
         ball.setContentDescription("打开悬浮菜单，可拖动调整位置");
         content.addView(ball, new FrameLayout.LayoutParams(dp(BALL_DP), dp(BALL_DP)));
@@ -477,7 +478,7 @@ public class MainActivity extends Activity {
     private void positionBall(float x, float y) {
         int width = content.getWidth(), height = content.getHeight(), size = dp(BALL_DP);
         ball.setX(FloatingPosition.ballX(x, width, size));
-        ball.setY(FloatingPosition.ballY(y, height, size, menuExpanded ? dp(MENU_HEIGHT_DP + 6) : 0));
+        ball.setY(FloatingPosition.ballY(y, height, size, menuExpanded ? dp(menuHeightDp() + 6) : 0));
         // Shrink in exceptionally small windows; dropdown always opens below the ball.
         int menuWidth = Math.min(dp(208), width);
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) dropdown.getLayoutParams();
@@ -1054,12 +1055,12 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume(); active = true; resumeCurrentPage(); downloads.resume(); syncPresence(); startShotHints();
-        if (jotEntry()) AgendaWidgetProvider.refreshAll(this);
+        if (jotEntry()) AgendaWidgetProvider.refreshAll(this, "app-open");
     }
     @Override protected void onPause() {
         stopShotHints(); dropPresence(); pauseCurrentPage(); active = false;
         CookieManager.getInstance().flush(); downloads.pause(); super.onPause();
-        if (jotEntry()) AgendaWidgetProvider.refreshAll(this);
+        if (jotEntry()) AgendaWidgetProvider.refreshAll(this, "app-close");
     }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);

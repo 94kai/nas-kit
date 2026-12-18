@@ -21,6 +21,22 @@
             android:scaleType="fitCenter" />
 
         <TextView
+            android:id="@+id/row_rel"
+            android:layout_width="wrap_content"
+            android:layout_height="14dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/widget_rel_bg"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:paddingStart="3dp"
+            android:paddingEnd="3dp"
+            android:singleLine="true"
+            android:textColor="@color/widget_amber"
+            android:textSize="8.5sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/row_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"

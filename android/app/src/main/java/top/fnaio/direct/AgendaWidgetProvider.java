@@ -15,7 +15,9 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -26,8 +28,8 @@ public final class AgendaWidgetProvider extends AppWidgetProvider {
     private static final String ACTION_NEXT = "top.fnaio.direct.JOT_WIDGET_NEXT";
     private static final String ACTION_NOOP = "top.fnaio.direct.JOT_WIDGET_NOOP";
     private static final String EXTRA_WIDGET_ID = "widget_id";
-    private static final int ITEM_HEIGHT_DP = 34;
-    private static final int FIXED_CHROME_DP = 42;
+    private static final int ITEM_HEIGHT_DP = 33;
+    private static final int FIXED_CHROME_DP = 48;
     private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
 
     private static final class Entry {
@@ -51,13 +53,9 @@ public final class AgendaWidgetProvider extends AppWidgetProvider {
             }
             return;
         }
-        if (ACTION_REFRESH.equals(action) || AppWidgetManager.ACTION_APPWIDGET_UPDATE.equals(action)) {
-            final PendingResult result = goAsync();
+        if (ACTION_REFRESH.equals(action)) {
             updateAll(context);
-            AgendaWidgetData.refresh(context, ok -> {
-                updateAll(context);
-                result.finish();
-            });
+            JotAgendaSync.enqueue(context, "manual");
             return;
         }
         super.onReceive(context, intent);
@@ -65,21 +63,19 @@ public final class AgendaWidgetProvider extends AppWidgetProvider {
 
     @Override public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
         updateAll(context);
+        JotAgendaSync.enqueue(context, "widget");
     }
 
     @Override public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int widgetId, android.os.Bundle options) {
         updateWidget(context, widgetId);
     }
 
-    /** 由 Jot 页面前后台切换时调用，触发一次后台刷新。 */
-    static void refreshAll(Context context) {
-        AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        int[] ids = manager.getAppWidgetIds(new ComponentName(context, AgendaWidgetProvider.class));
-        if (ids.length == 0) return;
-        context.sendBroadcast(new Intent(context, AgendaWidgetProvider.class).setAction(ACTION_REFRESH));
+    static void refreshAll(Context context, String trigger) {
+        updateAll(context);
+        JotAgendaSync.enqueue(context, trigger);
     }
 
-    private static void updateAll(Context context) {
+    static void updateAll(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, AgendaWidgetProvider.class));
         for (int id : ids) updateWidget(context, id);
@@ -92,6 +88,7 @@ public final class AgendaWidgetProvider extends AppWidgetProvider {
     private static RemoteViews build(Context context, int widgetId) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_agenda);
         LocalDate today = LocalDate.now();
+        views.setTextViewText(R.id.widget_updated, JotSyncStore.lastUpdateClock(context));
         views.setOnClickPendingIntent(R.id.widget_refresh, broadcast(context, ACTION_REFRESH, widgetId));
         views.setOnClickPendingIntent(R.id.widget_root, noop(context));
 
@@ -112,12 +109,25 @@ public final class AgendaWidgetProvider extends AppWidgetProvider {
             }
             JSONArray todayItems = todayGroup.optJSONArray("items");
             JSONArray tomorrowItems = tomorrowGroup.optJSONArray("items");
+            Set<String> reminderKeys = new HashSet<>();
+            collectReminderKeys(todayItems, reminderKeys);
+            collectReminderKeys(tomorrowItems, reminderKeys);
             List<Entry> entries = new ArrayList<>();
             if (todayItems != null) {
-                for (int i = 0; i < todayItems.length(); i++) entries.add(new Entry("今天", todayItems.optJSONObject(i)));
+                for (int i = 0; i < todayItems.length(); i++) {
+                    JSONObject item = todayItems.optJSONObject(i);
+                    if (item != null && shouldShowWidgetItem(item, todayDate, reminderKeys)) {
+                        entries.add(new Entry("今天", item));
+                    }
+                }
             }
             if (tomorrowItems != null) {
-                for (int i = 0; i < tomorrowItems.length(); i++) entries.add(new Entry("明天", tomorrowItems.optJSONObject(i)));
+                for (int i = 0; i < tomorrowItems.length(); i++) {
+                    JSONObject item = tomorrowItems.optJSONObject(i);
+                    if (item != null && shouldShowWidgetItem(item, tomorrowDate, reminderKeys)) {
+                        entries.add(new Entry("明天", item));
+                    }
+                }
             }
             if (entries.isEmpty()) {
                 showMessage(views, "今天和明天没有安排");
@@ -187,15 +197,18 @@ public final class AgendaWidgetProvider extends AppWidgetProvider {
         }
 
         if ("event".equals(kind)) {
+            row.setViewVisibility(R.id.row_rel, View.GONE);
             row.setImageViewResource(R.id.row_icon, R.drawable.ic_widget_star);
             row.setInt(R.id.row_icon, "setColorFilter", context.getColor(past ? R.color.widget_faint : R.color.widget_amber));
         } else if ("remind".equals(kind)) {
             row.setImageViewResource(R.id.row_icon, R.drawable.ic_widget_bell);
             row.setInt(R.id.row_icon, "setColorFilter", context.getColor(past ? R.color.widget_faint : R.color.widget_amber));
-            row.setTextViewText(R.id.row_tag, "提前" + item.optInt("lead", 0) + "天");
-            row.setViewVisibility(R.id.row_tag, View.VISIBLE);
-            row.setTextColor(R.id.row_tag, context.getColor(past ? R.color.widget_faint : R.color.widget_amber));
+            row.setTextViewText(R.id.row_rel, relativeDay(item.optInt("lead", 0)));
+            row.setViewVisibility(R.id.row_rel, View.VISIBLE);
+            row.setTextColor(R.id.row_rel, context.getColor(past ? R.color.widget_faint : R.color.widget_amber));
+            row.setViewVisibility(R.id.row_tag, View.GONE);
         } else {
+            row.setViewVisibility(R.id.row_rel, View.GONE);
             row.setImageViewResource(R.id.row_icon, done ? R.drawable.ic_widget_box_checked : R.drawable.ic_widget_box);
             row.setViewVisibility(R.id.row_tag, View.GONE);
         }
@@ -209,6 +222,26 @@ public final class AgendaWidgetProvider extends AppWidgetProvider {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         row.setOnClickPendingIntent(R.id.row_root, open);
         return row;
+    }
+
+    private static void collectReminderKeys(JSONArray items, Set<String> keys) {
+        if (items == null) return;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null || !"remind".equals(item.optString("kind", ""))) continue;
+            keys.add(item.optLong("id", 0L) + "|" + item.optString("occurrence", ""));
+        }
+    }
+
+    private static boolean shouldShowWidgetItem(JSONObject item, String date, Set<String> reminderKeys) {
+        if (!"event".equals(item.optString("kind", ""))) return true;
+        return !reminderKeys.contains(item.optLong("id", 0L) + "|" + date);
+    }
+
+    private static String relativeDay(int lead) {
+        if (lead <= 0) return "今天";
+        if (lead == 1) return "明天";
+        return lead + "天后";
     }
 
     private static int availableBodyHeight(Context context, int widgetId) {

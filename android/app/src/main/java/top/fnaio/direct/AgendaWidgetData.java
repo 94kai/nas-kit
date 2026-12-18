@@ -11,10 +11,10 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -23,13 +23,6 @@ import org.json.JSONObject;
  * 请求服务端 /api/agenda，并把最后一次成功结果缓存在本机。
  */
 final class AgendaWidgetData {
-    interface Callback { void onDone(boolean ok); }
-
-    private static final ExecutorService QUEUE = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "jot-agenda-widget");
-        thread.setDaemon(true);
-        return thread;
-    });
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final String WIDGET_PREFS = "jot_widget";
     private static final String ENTRY_PREFS = "jot_entry";
@@ -54,31 +47,27 @@ final class AgendaWidgetData {
         setPage(context, widgetId, page(context, widgetId) + delta);
     }
 
-    /** 在主线程调用：先取当前 Jot 地址和 WebView 登录 Cookie，再在后台请求。 */
-    static void refresh(Context context, Callback callback) {
-        String base = jotBase(context);
-        if (base == null) {
-            callback.onDone(false);
-            return;
-        }
-        String cookie = CookieManager.getInstance().getCookie(base + "/");
-        String date = LocalDate.now().toString();
-        QUEUE.execute(() -> {
-            boolean ok = false;
-            try {
-                if (cookie == null || cookie.isEmpty()) throw new IllegalStateException("no-cookie");
-                String body = get(base + "/api/agenda?date=" + date, cookie);
-                context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
-                        .edit().putString(KEY_AGENDA, body).apply();
-                ok = true;
-            } catch (Exception ignored) {
-            }
-            final boolean result = ok;
-            MAIN.post(() -> callback.onDone(result));
-        });
+    static String base(Context context) {
+        return jotBase(context);
     }
 
-    private static String get(String address, String cookie) throws Exception {
+    /** CookieManager 的读取放回主线程，Worker 里可以安全调用。 */
+    static String cookie(Context context, String base) throws Exception {
+        AtomicReference<String> value = new AtomicReference<>();
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            value.set(CookieManager.getInstance().getCookie(base + "/"));
+            return value.get();
+        }
+        CountDownLatch latch = new CountDownLatch(1);
+        MAIN.post(() -> {
+            value.set(CookieManager.getInstance().getCookie(base + "/"));
+            latch.countDown();
+        });
+        if (!latch.await(3, TimeUnit.SECONDS)) throw new IllegalStateException("读取 Cookie 超时");
+        return value.get();
+    }
+
+    static String get(String address, String cookie) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
         try {
             connection.setConnectTimeout(8000);
