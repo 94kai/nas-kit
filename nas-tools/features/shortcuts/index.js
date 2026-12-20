@@ -2,7 +2,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { createLocalPageContentHandler, createLocalPages, createLocalPagesHandler } from './local-pages.js';
 
 const defaultFile = new URL('../../.local/bookmarks.json', import.meta.url);
 const queues = new Map();

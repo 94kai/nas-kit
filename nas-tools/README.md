@@ -15,7 +15,7 @@ npm start
 
 正式地址 `https://nas-tools.xuekai.top:8888/toolbox/`：Lucky 转发到 `http://127.0.0.1:4180`，PM2 设置 `NAS_TOOLS_ORIGIN=https://nas-tools.xuekai.top:8888`。网页输入 `.local/agent-token` 里的管理 Token 一次，不需要用户名。浏览器仅保存 30 天签名过期时间的 HttpOnly Cookie，HTTPS 使用 Secure；访问 `/login` 可退出。更换服务端 Token 后重启会令旧 Token 与旧 Cookie 一同失效。
 
-首页含音乐、小爱音乐/控制、进京证、账单、定时任务、出门清单、快捷访问/本地 HTML 和连接测速。DSH 原生终端、旁边记及其他独立插件不属于本程序。新目录没有旧账户、设备和清单；需要外部组件的功能不会仅凭 `npm ci` 自动就绪（如音乐下载器、音箱 Python 环境、飞牛音乐服务、系统 crontab）。
+首页含音乐、小爱音乐/控制、进京证、账单、定时任务、出门清单、快捷书签 和连接测速。DSH 原生终端、旁边记及其他独立插件不属于本程序。新目录没有旧账户、设备和清单；需要外部组件的功能不会仅凭 `npm ci` 自动就绪（如音乐下载器、音箱 Python 环境、飞牛音乐服务、系统 crontab）。
 
 ## Agent 接入
 
@@ -25,7 +25,7 @@ Skill 仅在 NAS 执行。Lucky 仅代理网页端口 4180；Agent API 使用另
 # 在 NAS 的 nas-tools 目录运行；Token 只在 NAS 的 ~/.config/nas-tools/token。
 python3 skills/nas-tools/scripts/nas-tools.py list
 python3 skills/nas-tools/scripts/nas-tools.py help music
-python3 skills/nas-tools/scripts/nas-tools.py call checklist GET /
+python3 skills/nas-tools/scripts/nas-tools.py call cron GET /status
 ```
 
 | HTTP（均需 `Authorization: Bearer …`） | 返回/用途 |
@@ -34,7 +34,7 @@ python3 skills/nas-tools/scripts/nas-tools.py call checklist GET /
 | `GET /api/v1/tools/<name>` | 方法、路径模板、输入说明和副作用 |
 | `POST /api/v1/tools/<name>` | `application/json`，如 `{"module":"assistant","method":"GET","path":"/state"}`（小爱）；一般只需 `method,path`，写入可带 `body` |
 
-目录包括 `music`、`xiaoai`、`bill-manager`、`cron`、`beijing-pass`、`checklist`、`bookmarks`、`local-pages`。网页与 Agent 共用管理员权限；通过各自入口认证。CLI 的 help 列出常用操作；定时任务写入和立即运行均按 NAS 用户身份执行，不要向开发机分发 Token。账单附件转换也在同一个 `skills/nas-tools/` 内。通过 `POST /api/v1/tools/bill-manager/convert` 发送 multipart（`wechat`, `alipay`, `cmb` 文件字段），返回仅含本次明细的 xlsx；不会上传到正式账单库。首次使用见 [账单整理手册](skills/nas-tools/references/bills.md)。
+目录包括 `music`、`xiaoai`、`bill-manager`、`cron`、`beijing-pass`、`bookmarks`。出门清单仅在网页操作。网页与 Agent 共用管理员权限；通过各自入口认证。CLI 的 help 列出常用操作；定时任务写入和立即运行均按 NAS 用户身份执行，不要向开发机分发 Token。账单附件转换也在同一个 `skills/nas-tools/` 内。通过 `POST /api/v1/tools/bill-manager/convert` 发送 multipart（`wechat`, `alipay`, `cmb` 文件字段），返回仅含本次明细的 xlsx；不会上传到正式账单库。首次使用见 [账单整理手册](skills/nas-tools/references/bills.md)。
 
 ```sh
 python3 skills/nas-tools/scripts/nas-tools.py convert-bills --wechat 本期微信.xlsx -o 整理结果.xlsx
@@ -46,7 +46,7 @@ python3 skills/nas-tools/scripts/nas-tools.py convert-bills --wechat 本期微�
 
 | 来源 | 独立版目标或处理方式 |
 | --- | --- |
-| `dsh-plugin/.local/bookmarks.json`、`local-pages.json` | `nas-tools/.local/` 下同名文件；本地 HTML 的实际路径仍需存在 |
+| `dsh-plugin/.local/bookmarks.json` | `nas-tools/.local/` 下同名文件 |
 | `~/.dsh/outing-checklist.json`（或旧配置指定文件） | `nas-tools/.local/outing-checklist.json`，保留 revision |
 | `dsh-plugin/.local/data/` 中需要的模块目录 | `nas-tools/.local/data/` 下对应目录；账单模板/规则、音乐下载文件/索引等按模块整体迁移，不复制无关插件数据 |
 | `dsh-plugin/.local/integrations.json` | 新 `.local/integrations.json`；保留必要密钥、核对授权根目录及下载器、解释器等绝对路径，尤其不要再指向旧实例的可写目录 |

@@ -8,7 +8,6 @@ import pass from '../features/beijing-pass/definition.mjs';
 import { createStore } from '../features/outing-checklist/store.js';
 import { createHandler as checklistHandler } from '../features/outing-checklist/index.js';
 import { createHandler as bookmarksHandler } from '../features/shortcuts/index.js';
-import { createLocalPages, createLocalPagesHandler, createLocalPageContentHandler } from '../features/shortcuts/local-pages.js';
 import { createSpeedTestServer } from '../features/network-speed/server.js';
 
 export function toolbox() {
@@ -17,18 +16,14 @@ export function toolbox() {
   const route = (method,path,handler) => routes.set(`${method} ${path}`,handler);
   const speed = createSpeedTestServer();
   for (const r of speed.routes) route(r.methods[0],r.path,r.fetch);
-  const pages = createLocalPages();
-  const simple = [
-    ['checklist','出门清单','/api/outing-checklist',checklistHandler(createStore()),'读取返回 revision；写入需 revision、action:add|update|move|delete|reset；add 用 text，update/move/delete 用 id，move 用 direction:up|down。'],
-    ['bookmarks','快捷链接','/api/shortcuts/bookmarks',bookmarksHandler(),'写入带 revision、action:add|update、title,url,description,notes,color；update 还需 id。'],
-    ['local-pages','本地页面','/api/shortcuts/local-pages',createLocalPagesHandler(pages),'列出已登记的页面；POST 使用 {path,title?} 登记本地 HTML，或 {action:remove,id} 移除。']
-  ];
-  for (const [name,title,path,handler,notes] of simple) {
-    for (const method of ['GET','POST']) route(method,path,handler);
-    const help={notes,routes:[['GET','/',title],['POST','/',notes]]};
-    catalog.set(name,{title,help,run: ({method='GET',body},signal) => handler(new Request('http://nas-tools.local'+path,{method,signal,headers:{'content-type':'application/json','x-pocket-kit':'1','x-outing-checklist':'1'},body:method==='GET'?undefined:JSON.stringify(body)}))});
+  const checklist = checklistHandler(createStore()), bookmarks = bookmarksHandler();
+  for (const method of ['GET','POST']) {
+    route(method,'/api/outing-checklist',checklist);
+    route(method,'/api/shortcuts/bookmarks',bookmarks);
   }
-  route('GET','/api/shortcuts/local-pages/content',createLocalPageContentHandler(pages));
+  const bookmarkNotes='写入带 revision、action:add|update、title,url,description,notes,color；update 还需 id。';
+  catalog.set('bookmarks',{title:'快捷链接',help:{notes:bookmarkNotes,routes:[['GET','/','快捷链接'],['POST','/',bookmarkNotes]]},
+    run:({method='GET',body},signal)=>bookmarks(new Request('http://nas-tools.local/api/shortcuts/bookmarks',{method,signal,headers:{'content-type':'application/json','x-pocket-kit':'1'},body:method==='GET'?undefined:JSON.stringify(body)}))});
   for (const def of [music,xiaoai,bill,cron,pass]) {
     const {name} = def, base = '/api/pocket-kit/'+name;
     const prefixes = def.prefixes ?? {[name]:'/api/modules/'+name};
