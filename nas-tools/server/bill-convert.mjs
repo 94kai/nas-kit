@@ -32,14 +32,13 @@ export async function convertBills(req,signal,getBill) {
       try{notes=JSON.parse(raw);}catch{return failure(400,'备注应为 JSON 对象');}
       if(!notes||typeof notes!=='object'||Array.isArray(notes)||Object.entries(notes).some(([k,v])=>!k||typeof v!=='string'||!v.trim()||v.length>500))return failure(400,'备注应为交易单号到备注文本的映射');
     }
-    const live=await getBill(); const template=live.sources.find(s=>s.role==='bill-template');
-    if(!template)return failure(409,'NAS 尚未配置账单模板');
+    const live=await getBill();
     dir=await mkdtemp(path.join(tmpdir(),'nas-tools-bills-'));
     const root=path.join(dir,'bill-manager'), source=path.join(root,'source');await mkdir(source,{recursive:true,mode:0o700});
     for(const role of roles){const f=form.get(role);if(!(f instanceof File)||!f.size||f.size>20*MiB)return failure(400,'每个来源须提供一个不超过 20 MiB 的非空文件');await writeFile(path.join(source,role+extensions[role]),Buffer.from(await f.arrayBuffer()),{mode:0o600});}
-    // Snapshot settings, never include rows from a live workbook (even the template).
+    // Only rules and account mappings are shared with the one-shot worker.
     for(const name of ['config.json','accounts.json']){try{await copyFile(path.join(live.dir,name),path.join(root,name));}catch(e){if(e.code!=='ENOENT')throw e;}}
-    await writeFile(path.join(dir,'options.json'),JSON.stringify({columns:template.columns,roles,only,notes}),{mode:0o600});
+    await writeFile(path.join(dir,'options.json'),JSON.stringify({roles,only,notes}),{mode:0o600});
     try{await run(process.execPath,['--max-old-space-size=384',worker,dir],{timeout:90000,killSignal:'SIGKILL',signal,maxBuffer:65536});}catch{return failure(422,'账单解析未完成，请检查格式、大小或拆分账期');}
     const summary=JSON.parse(await readFile(path.join(dir,'summary.json'),'utf8'));
     if(summary.error)return failure(422,summary.error);

@@ -77,7 +77,7 @@ export class BillManagerModule {
   }
 
   async initialize() {
-    await mkdir(this.sourceDir, { recursive: true, mode:0o700 });
+    await mkdir(this.dir, { recursive: true, mode:0o700 });
     try { this.accounts={...this.accounts,...JSON.parse(await readFile(path.join(this.dir,'accounts.json'),'utf8'))}; } catch(e){if(e.code!=='ENOENT')throw httpError('账户映射读取失败',503);}
     try {
       const saved = JSON.parse(await readFile(this.configFile, 'utf8'));
@@ -86,7 +86,6 @@ export class BillManagerModule {
       this.config.categoryRules = Array.isArray(saved?.categoryRules) ? this.validateCategoryRules(saved.categoryRules) : [];
       this.config.alipayFilterRules = Array.isArray(saved?.alipayFilterRules) ? this.validateAlipayFilterRules(saved.alipayFilterRules) : [];
     } catch(e) {if(e.code!=='ENOENT')throw httpError('账单配置读取失败，未覆盖原数据',503);}
-    await this.reload();
   }
 
   async reload() {
@@ -434,36 +433,20 @@ export class BillManagerModule {
   async handleRequest(req, res, url) {
     const root = '/api/modules/bill-manager';
     if (!url.pathname.startsWith(root)) return false;
-    if(url.pathname===root+'/summary'&&req.method==='GET')return this.send(res,200,{ready:true,sources:this.sources.map(s=>({role:s.role,records:s.rows.length,available:!s.error})),categoryRules:this.config.categoryRules.length,filterRules:this.config.alipayFilterRules.length});
-    if(url.pathname===root+'/preview'&&req.method==='GET'){
-      const kind=url.searchParams.get('kind')||'bills',offset=Number(url.searchParams.get('offset')||0),limit=Number(url.searchParams.get('limit')||20);
-      if(!['bills','alipay','cmb'].includes(kind)||!Number.isInteger(offset)||offset<0||!Number.isInteger(limit)||limit<1||limit>50)throw httpError('分页参数无效');
-      const preview=this.buildExportPreview()[kind];return this.send(res,200,{columns:preview.columns,total:preview.rows.length,rows:preview.rows.slice(offset,offset+limit),nextOffset:offset+limit<preview.rows.length?offset+limit:null});
-    }
-    if ([root,root+'/',root+'/status'].includes(url.pathname) && req.method === 'GET') return this.send(res, 200, this.publicData());
-    if (url.pathname === `${root}/reload` && req.method === 'POST') { await this.reload(); return this.send(res, 200, this.publicData()); }
+    const rules=()=>({categoryRules:this.config.categoryRules,alipayFilterRules:this.config.alipayFilterRules});
+    if(url.pathname===root+'/summary'&&req.method==='GET')return this.send(res,200,{ready:true,categoryRules:this.config.categoryRules.length,filterRules:this.config.alipayFilterRules.length});
+    if(url.pathname===root+'/rules'&&req.method==='GET')return this.send(res,200,rules());
     if (url.pathname === `${root}/category-rules` && req.method === 'PUT') {
       const input = await this.body(req);
       this.config.categoryRules = this.validateCategoryRules(input.rules);
       await this.save();
-      return this.send(res, 200, this.publicData());
+      return this.send(res, 200, rules());
     }
     if (url.pathname === `${root}/alipay-filter-rules` && req.method === 'PUT') {
       const input = await this.body(req);
       this.config.alipayFilterRules = this.validateAlipayFilterRules(input.rules);
       await this.save();
-      return this.send(res, 200, this.publicData());
-    }
-    if (url.pathname === `${root}/upload` && req.method === 'POST') {
-      const role = url.searchParams.get('role');
-      const upload = role === 'alipay' ? this.uploadAlipay(req, url.searchParams.get('name')) : role === 'cmb' ? this.uploadCmb(req, url.searchParams.get('name')) : this.uploadWechat(req, url.searchParams.get('name'));
-      return this.send(res, 201, await upload);
-    }
-    if (url.pathname === `${root}/export` && req.method === 'GET') {
-      const body = this.exportWorkbook();
-      const fileName = `账单-${new Date().toISOString().slice(0, 10)}.xlsx`;
-      res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Length': body.length, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`, 'Cache-Control': 'no-store' });
-      res.end(body); return true;
+      return this.send(res, 200, rules());
     }
     throw httpError('账单管理接口不存在', 404);
   }

@@ -49,7 +49,7 @@ async function dispatch(req,signal,localSkill) {
     if (!['HEAD','GET'].includes(method)) return failure(405,'方法无效');
     return new Response(method==='HEAD'?null:await readFile(new URL(asset,dir)),{headers:{'content-type':types.get(asset),'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'self'; frame-ancestors 'none'"}});
   }
-  if(path===agentRoot+'/bill-manager/convert') return convertBills(req,signal,kit.getBill);
+  if(path===agentRoot+'/bill-manager/convert'||path==='/api/pocket-kit/bill-manager/convert') return convertBills(req,signal,kit.getBill);
   const toolName=path.slice(agentRoot.length+1), tool=kit.catalog.get(toolName);
   if (agent && method==='GET' && path===agentRoot) return Response.json([...kit.catalog].map(([name,t])=>({name,title:t.title})));
   if (agent && !tool) return failure(404,'工具不存在');
@@ -57,7 +57,7 @@ async function dispatch(req,signal,localSkill) {
   if (agent && method!=='POST') return failure(405,'仅支持 GET / POST');
   const handler=kit.routes.get(`${method} ${path}`);
   if (!agent && !handler) return failure(404,'路由或方法不存在');
-  const streaming=path==='/api/network-speed/upload' || path==='/api/pocket-kit/bill-manager/upload';
+  const streaming=path==='/api/network-speed/upload';
   const init={method,headers:req.headers,signal};
   if (method!=='GET' && method!=='HEAD') {
     if (streaming) {init.body=Readable.toWeb(req);init.duplex='half';}
