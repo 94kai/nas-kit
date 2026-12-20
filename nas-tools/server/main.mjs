@@ -5,6 +5,7 @@ import { timingSafeEqual,createHash } from 'node:crypto';
 import { readFile, access } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { convertBills } from './bill-convert.mjs';
 import { toolbox,callTool } from './tools.mjs';
 import { failure } from '../lib/http-adapter.mjs';
 
@@ -44,6 +45,7 @@ async function dispatch(req,signal) {
     if (!['HEAD','GET'].includes(method)) return failure(405,'方法无效');
     return new Response(method==='HEAD'?null:await readFile(new URL(asset,dir)),{headers:{'content-type':types.get(asset),'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'self'; frame-ancestors 'none'"}});
   }
+  if(path===agentRoot+'/bill-manager/convert') return convertBills(req,signal,kit.getBill);
   const toolName=path.slice(agentRoot.length+1), tool=kit.catalog.get(toolName);
   if (agent && method==='GET' && path===agentRoot) return Response.json([...kit.catalog].map(([name,t])=>({name,title:t.title})));
   if (agent && !tool) return failure(404,'工具不存在');

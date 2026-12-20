@@ -40,7 +40,11 @@ python3 skills/nas-tools/scripts/nas-tools.py call checklist GET /
 | `GET /api/v1/tools/<name>` | 方法、路径模板、输入说明和副作用 |
 | `POST /api/v1/tools/<name>` | `application/json`，如 `{"module":"assistant","method":"GET","path":"/state"}`（小爱）；一般只需 `method,path`，写入可带 `body` |
 
-目录包括 `music`、`xiaoai`、`bill-manager`、`cron`、`beijing-pass`、`checklist`、`bookmarks`、`local-pages`。用发现接口提供的路由白名单执行；Agent Token 不能直接调用网页 API。登录/安装、改变可操作的文件根目录、进京证办理、定时任务写入、账单上传导出均不对该 Token 开放；读取私人内容和控制真实设备仍需用户授权。另有 `skills/nas-bill-organizer/`：供有源码和已授权本地账单文件的 Agent 在临时目录整理附件，不需要运行 Web 服务。
+目录包括 `music`、`xiaoai`、`bill-manager`、`cron`、`beijing-pass`、`checklist`、`bookmarks`、`local-pages`。用发现接口提供的路由白名单执行；Agent Token 不能直接调用网页 API。登录/安装、改变可操作的文件根目录、进京证办理、定时任务写入、账单上传导出均不对该 Token 开放；读取私人内容和控制真实设备仍需用户授权。账单附件转换也在同一个 `skills/nas-tools/` 内。通过 `POST /api/v1/tools/bill-manager/convert` 发送 multipart（`wechat`, `alipay`, `cmb` 文件字段），返回仅含本次明细的 xlsx；不会上传到正式账单库。首次使用见 [账单整理手册](skills/nas-tools/references/bills.md)。
+
+```sh
+python3 skills/nas-tools/scripts/nas-tools.py convert-bills --wechat 本期微信.xlsx -o 整理结果.xlsx
+```
 
 ## 从旧插件切换
 

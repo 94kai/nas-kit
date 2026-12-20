@@ -250,6 +250,11 @@ export class BillManagerModule {
         alipayCardIndex.get(key).push(item);
       }
     }
+    const cmbCounts = new Map();
+    for (const row of cmb?.rows || []) {
+      const key = `${String(row.values['记账日期'] || '').trim()}|${Math.round(Math.abs(Number(String(row.values['交易金额'] || '').replaceAll(',', ''))) * 100)}`;
+      cmbCounts.set(key,(cmbCounts.get(key)||0)+1);
+    }
     const cmbRows = cmb && billColumns.length ? cmb.rows.map(row => {
       const amount = Number(String(row.values['交易金额'] || '').replaceAll(',', ''));
       const note = [row.values['交易摘要'], row.values['对手信息']]
@@ -257,7 +262,7 @@ export class BillManagerModule {
       // 同一笔招行付款在支付宝里通常留有商品信息；日期+金额唯一命中时才补充，避免张冠李戴。
       const cents = Number.isFinite(amount) ? Math.round(Math.abs(amount) * 100) : null;
       const matched = cents === null ? [] : alipayCardIndex.get(`${String(row.values['记账日期'] || '').trim()}|${cents}`) || [];
-      const extra = matched.length === 1 && !note.includes(matched[0]) ? `支付宝：${matched[0]}` : '';
+      const extra = matched.length === 1 && cmbCounts.get(`${String(row.values['记账日期'] || '').trim()}|${cents}`) === 1 && !note.includes(matched[0]) ? `支付宝：${matched[0]}` : '';
       const mapped = {
         '日期': row.values['记账日期'],
         '收支类型': amount > 0 ? '收入' : amount < 0 ? '支出' : '',
@@ -354,8 +359,7 @@ export class BillManagerModule {
     return this.publicData();
   }
 
-  exportWorkbook() {
-    const preview = this.buildExportPreview();
+  exportWorkbook(preview = this.buildExportPreview()) {
     const columns = preview.bills.columns.length ? preview.bills.columns : preview.alipay.columns.length ? preview.alipay.columns : preview.cmb.columns;
     const rows = [...preview.bills.rows, ...preview.alipay.rows, ...preview.cmb.rows];
     if (!rows.length) throw httpError('当前没有可导出的账单', 409);

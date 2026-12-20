@@ -12,6 +12,7 @@ import { createLocalPages, createLocalPagesHandler, createLocalPageContentHandle
 import { createSpeedTestServer } from '../features/network-speed/server.js';
 
 export function toolbox() {
+  let getBill;
   const routes = new Map(), catalog = new Map(), services = [];
   const route = (method,path,handler) => routes.set(`${method} ${path}`,handler);
   const speed = createSpeedTestServer();
@@ -33,6 +34,7 @@ export function toolbox() {
     const prefixes = def.prefixes ?? {[name]:'/api/modules/'+name};
     const service = new FeatureService(def.prefixes ? def.factory : async()=>({[name]:await def.factory()}),prefixes);
     services.push(service);
+    if(name==='bill-manager'){getBill=async()=>(await service.ready)[name];def.help.attachments={command:'convert-bills',method:'POST',endpoint:'/api/v1/tools/bill-manager/convert',result:'Excel，仅转换本次附件；不读取正式账单流水或写入网页数据'};}
     route('POST',base,async req => service.request(await readEnvelope(req),{signal:req.signal,headers:{origin:new URL(req.url).origin}}));
     if (def.download) route('GET',base+'/download',async req=>def.download((await service.ready)[name],req));
     if (def.upload) route('POST',base+'/upload',async req=> req.headers.get('x-pocket-kit')==='1'?def.upload((await service.ready)[name],req):failure(403,'缺少上传标记'));
@@ -40,7 +42,7 @@ export function toolbox() {
     if (name==='xiaoai') route('GET',base+'/fnos/callback',req=>service.request({module:'playback',path:'/fnos/callback'+new URL(req.url).search},{signal:req.signal,headers:{cookie:req.headers.get('cookie')||''}}));
     catalog.set(name,{title:def.title||({music:'音乐',xiaoai:'小爱音箱'})[name], help:def.help, defaultModule:Object.keys(prefixes)[0], run:(input,signal)=>service.request(input,{signal})});
   }
-  return {routes, catalog, async close(){speed.dispose();await Promise.all(services.map(s=>s.dispose()));}};
+  return {routes, catalog, getBill, async close(){speed.dispose();await Promise.all(services.map(s=>s.dispose()));}};
 }
 
 // Use the very same route templates for discovery and enforcement. IDs are a
