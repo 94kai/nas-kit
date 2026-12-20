@@ -19,11 +19,10 @@ npm start
 
 ## Agent 接入
 
-`skills/nas-tools/` 可以单独复制到 Agent 机器，只有 Python 3 标准库依赖。把**整个目录**放入目标 Agent 的 skills 目录（DSH 可放在 `${DSH_HOME:-$HOME/.dsh}/skills/`），开启会重新发现技能的会话。不要将 `.local/` 随技能分发。不能加载 skill 的客户端也能用以下 CLI 或 HTTP API。
+Skill 仅在 NAS 执行。Lucky 仅代理网页端口 4180；Agent API 使用另一个回环端口 4181，不要将它加入反代。网页端口不提供 `/api/v1/tools`，也不接受 Bearer 作为网页认证。开发机先用 `nas.sh` 读 NAS 上的 `skills/nas-tools/SKILL.md`，再经 `nas.sh` 执行相应命令。账单附件和结果路径都指向 NAS。
 
 ```sh
-# 客户端：将同一个管理员 Token 私下配置到 ~/.config/nas-tools/token，权限 0600。
-# URL 固定为 https://nas-tools.xuekai.top:8888，不读取 URL 或 Token 环境变量。
+# 在 NAS 的 nas-tools 目录运行；Token 只在 NAS 的 ~/.config/nas-tools/token。
 python3 skills/nas-tools/scripts/nas-tools.py list
 python3 skills/nas-tools/scripts/nas-tools.py help music
 python3 skills/nas-tools/scripts/nas-tools.py call checklist GET /
@@ -35,7 +34,7 @@ python3 skills/nas-tools/scripts/nas-tools.py call checklist GET /
 | `GET /api/v1/tools/<name>` | 方法、路径模板、输入说明和副作用 |
 | `POST /api/v1/tools/<name>` | `application/json`，如 `{"module":"assistant","method":"GET","path":"/state"}`（小爱）；一般只需 `method,path`，写入可带 `body` |
 
-目录包括 `music`、`xiaoai`、`bill-manager`、`cron`、`beijing-pass`、`checklist`、`bookmarks`、`local-pages`。网页与 Agent 共用管理员权限；Bearer 也可访问网页 API。CLI 的 help 列出常用操作；定时任务写入和立即运行均按 NAS 用户身份执行，仅向可信设备分发 Token，且不要随技能包分发。账单附件转换也在同一个 `skills/nas-tools/` 内。通过 `POST /api/v1/tools/bill-manager/convert` 发送 multipart（`wechat`, `alipay`, `cmb` 文件字段），返回仅含本次明细的 xlsx；不会上传到正式账单库。首次使用见 [账单整理手册](skills/nas-tools/references/bills.md)。
+目录包括 `music`、`xiaoai`、`bill-manager`、`cron`、`beijing-pass`、`checklist`、`bookmarks`、`local-pages`。网页与 Agent 共用管理员权限；通过各自入口认证。CLI 的 help 列出常用操作；定时任务写入和立即运行均按 NAS 用户身份执行，不要向开发机分发 Token。账单附件转换也在同一个 `skills/nas-tools/` 内。通过 `POST /api/v1/tools/bill-manager/convert` 发送 multipart（`wechat`, `alipay`, `cmb` 文件字段），返回仅含本次明细的 xlsx；不会上传到正式账单库。首次使用见 [账单整理手册](skills/nas-tools/references/bills.md)。
 
 ```sh
 python3 skills/nas-tools/scripts/nas-tools.py convert-bills --wechat 本期微信.xlsx -o 整理结果.xlsx
@@ -59,6 +58,6 @@ python3 skills/nas-tools/scripts/nas-tools.py convert-bills --wechat 本期微�
 
 - `features/`：模块业务实现、React 页面与独立页面壳；`scripts/build*.mjs` 仅从本项目源码构建静态资源。
 - `server/`：监听与认证、网页路由、工具目录及权限边界；`lib/`：适配既有业务处理器。
-- `skills/`：可分发的技能及命令行客户端。
+- `skills/`：NAS 本机技能及命令行客户端。
 
 已用空的独立数据在 NAS 临时端口做过构建与 HTTP 冒烟：8 个工具的发现/帮助、清单和账单摘要、网页入口、无认证与越权拒绝。未做浏览器验收、真实办理、播放或正式迁移。

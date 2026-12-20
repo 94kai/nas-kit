@@ -30,13 +30,14 @@ const auth=authentication(await secret('agent-token'),origin);
 const bad=(status,message)=>Object.assign(Error(message),{status});
 let kit;
 const agentRoot='/api/v1/tools';
-async function dispatch(req,signal) {
+async function dispatch(req,signal,localSkill) {
   if (!req.url?.startsWith('/') || req.url.startsWith('//')) return failure(400,'请求路径无效');
   const url=new URL(req.url,origin), path=url.pathname, method=req.method;
   const agent=path===agentRoot || path.startsWith(agentRoot+'/');
+  if (localSkill!==agent) return failure(404,'路由不存在');
   if (req.headers.origin && req.headers.origin!==origin || method!=='GET' && method!=='HEAD' && req.headers['sec-fetch-site']==='cross-site') return failure(403,'拒绝跨站请求');
   if(path==='/login'||path==='/logout')return auth.login(req,path);
-  const bearer=auth.bearer(req);
+  const bearer=localSkill && auth.bearer(req);
   if(!bearer && (agent || !auth.session(req))){
     if(method==='GET' && (path==='/'||path==='/toolbox'||path==='/toolbox/'))return new Response(null,{status:303,headers:{location:'/login'}});
     return failure(401,'请配置有效的管理 Token 或重新登录');
@@ -73,14 +74,19 @@ async function dispatch(req,signal) {
   let input;try{input=await request.json();}catch{return failure(400,'无效 JSON');}
   return callTool(tool,input,signal);
 }
-server.on('request',async(req,res)=>{
+const handle=localSkill=>async(req,res)=>{
   const controller=new AbortController();res.on('close',()=>controller.abort());
   try {
-    const response=await dispatch(req,controller.signal);
+    const response=await dispatch(req,controller.signal,localSkill);
     res.writeHead(response.status,{'cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff',...Object.fromEntries(response.headers)});
     if(response.body)await pipeline(Readable.fromWeb(response.body),res);else res.end();
   } catch(e){if(res.headersSent){res.destroy();return;}res.writeHead(e.status||500,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify({error:e.status?e.message:'服务暂不可用，请检查功能配置'}));}
+};
+const skillServer=createServer(handle(true));
+server.on('request',handle(false));
+server.listen(port,host,()=>{
+  kit=toolbox();
+  skillServer.listen(4181,'127.0.0.1',()=>console.log(`NAS Tools: Web ${host}:${port}; Skill 127.0.0.1:4181`));
 });
-server.listen(port,host,()=>{kit=toolbox();console.log(`NAS Tools: ${origin}/toolbox/（监听 ${host}:${port}）`);});
-async function stop(){server.close();server.closeAllConnections();await kit?.close();}
+async function stop(){for(const s of [server,skillServer]){s.close();s.closeAllConnections();}await kit?.close();}
 process.once('SIGINT',stop);process.once('SIGTERM',stop);

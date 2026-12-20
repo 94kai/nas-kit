@@ -28,7 +28,7 @@ def main():
     conv.add_argument('--wechat-notes', type=Path, help='已核对的交易单号到备注文本的 JSON 文件')
     conv.add_argument('-o','--output', required=True, type=Path, help='新建 xlsx；不覆盖已有文件')
     a = parser.parse_args()
-    origin = 'https://nas-tools.xuekai.top:8888'
+    origin = 'http://127.0.0.1:4181'
     key = Path.home() / '.config/nas-tools/token'
     try: token = key.read_text().strip()
     except FileNotFoundError: token = ''
@@ -54,7 +54,7 @@ def main():
             field('wechatNotes',a.wechat_notes.read_bytes())
         parts.append(f'--{boundary}--\r\n'.encode())
         req = request.Request(endpoint+'/bill-manager/convert',data=b''.join(parts),headers={'Authorization':'Bearer '+token,'Content-Type':'multipart/form-data; boundary='+boundary})
-        with request.build_opener(NoRedirect).open(req,timeout=150) as res:
+        with request.build_opener(request.ProxyHandler({}), NoRedirect).open(req,timeout=150) as res:
             if res.headers.get_content_type()!='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': parser.error('服务未返回 Excel 文件')
             content=res.read(); counts=json.loads(res.headers['x-bill-counts'])
         with os.fdopen(os.open(a.output,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'wb') as out: out.write(content)
@@ -67,7 +67,7 @@ def main():
         if a.body: params['body'] = json.loads(sys.stdin.read() if a.body=='-' else a.body)
         data = json.dumps(params).encode()
     req = request.Request(endpoint, data=data, headers={'Authorization':'Bearer '+token, 'Content-Type':'application/json'})
-    with request.build_opener(NoRedirect).open(req, timeout=610) as res:
+    with request.build_opener(request.ProxyHandler({}), NoRedirect).open(req, timeout=610) as res:
         print(json.dumps(json.load(res), ensure_ascii=False, indent=2))
 
 if __name__ == '__main__':

@@ -3,7 +3,7 @@ name: nas-tools
 description: 在用户的 NAS 工具箱中查看或修改出门清单、查询书签和本地页面、搜索下载音乐、管理小爱音箱和播放列表、查看进京证、定时任务或转换新账单附件、整理或核对已导入的账单时使用。通过独立 API 发现与调用工具，不需要 DSH 插件。
 ---
 
-从本技能目录运行，使用 Python 3 标准库。服务地址固定为 `https://nas-tools.xuekai.top:8888`，只从 `~/.config/nas-tools/token` 读取管理员 Token。未配置就提示用户将 Token 安全写入该文件（权限 0600），不要请用户在对话中粘贴密钥。
+仅在 NAS 上从本技能目录运行，使用 Python 3 标准库。开发机必须先通过 `nas.sh` 在 NAS 上读取本说明，再用 `nas.sh` 执行 CLI；不要在开发机运行客户端或复制 Token。服务地址固定为 `http://127.0.0.1:4181`，只从 `~/.config/nas-tools/token` 读取管理员 Token。未配置就提示用户将 Token 安全写入该文件（权限 0600），不要请用户在对话中粘贴密钥。
 
 1. `python3 scripts/nas-tools.py list`：列出当前服务开放的工具。
 2. `python3 scripts/nas-tools.py help <工具名>`：读取受支持方法、路径、输入和副作用。不要猜路径。
