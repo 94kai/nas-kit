@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import { isIPv4 } from 'node:net';
-import { timingSafeEqual,createHash } from 'node:crypto';
+import { authentication } from './auth.mjs';
 import { readFile, access } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -26,10 +26,7 @@ async function secret(name) {
   const key=(await readFile(new URL('../.local/'+name,import.meta.url),'utf8').catch(()=>{throw Error('请先 npm run keys');})).trim();
   if (!/^[0-9a-f]{64}$/.test(key)) throw Error('无效的密钥文件：'+name);return key;
 }
-const web='Basic '+Buffer.from('nas:'+await secret('web-password')).toString('base64');
-const bearer='Bearer '+await secret('agent-token');
-const digest=x=>createHash('sha256').update(x).digest();
-const same=(a,b)=>timingSafeEqual(digest(a||''),digest(b));
+const auth=authentication(await secret('agent-token'),origin);
 const bad=(status,message)=>Object.assign(Error(message),{status});
 let kit;
 const agentRoot='/api/v1/tools';
@@ -37,8 +34,14 @@ async function dispatch(req,signal) {
   if (!req.url?.startsWith('/') || req.url.startsWith('//')) return failure(400,'请求路径无效');
   const url=new URL(req.url,origin), path=url.pathname, method=req.method;
   const agent=path===agentRoot || path.startsWith(agentRoot+'/');
-  if (!same(req.headers.authorization,agent?bearer:web)) return new Response('需要认证',{status:401,headers:{'www-authenticate':agent?'Bearer realm="nas-tools"':'Basic realm="NAS Tools", charset="UTF-8"'}});
   if (req.headers.origin && req.headers.origin!==origin || method!=='GET' && method!=='HEAD' && req.headers['sec-fetch-site']==='cross-site') return failure(403,'拒绝跨站请求');
+  if(path==='/login'||path==='/logout')return auth.login(req,path);
+  const bearer=auth.bearer(req);
+  if(!bearer && (agent || !auth.session(req))){
+    if(method==='GET' && (path==='/'||path==='/toolbox'||path==='/toolbox/'))return new Response(null,{status:303,headers:{location:'/login'}});
+    return failure(401,'请配置有效的管理 Token 或重新登录');
+  }
+  if(!bearer && !['GET','HEAD'].includes(method) && req.headers.origin!==origin)return failure(403,'缺少同源请求标识');
   if (!agent && (path==='/' || path==='/toolbox')) return new Response(null,{status:302,headers:{location:'/toolbox/'+url.search}});
   if (!agent && path.startsWith('/toolbox/')) {
     const asset=path.slice(9)||'index.html'; if (!types.has(asset)) return failure(404,'资源不存在');

@@ -9,26 +9,21 @@
 ```sh
 npm ci
 npm run build
-npm run keys     # 首次生成两个独立的 0600 文件；不会打印或覆盖密钥
+npm run keys     # 首次生成0600 管理 Token；不会打印或覆盖密钥
 npm start
 ```
 
-打开 **http://127.0.0.1:4180/toolbox/**（这里的本机是 NAS）。浏览器弹出认证框时用户名填 `nas`，密码在 `.local/web-password`，只给本人使用。服务默认仅监听回环地址。其他机器通过可信隧道或 HTTPS 反代访问，**不要把 Basic 或 Bearer 凭据发到明文局域网地址**。用 `NAS_TOOLS_PORT` 指定监听端口，`NAS_TOOLS_ORIGIN` 指定浏览器实际使用的站点源（例如 `https://tools.example.org`）；转发整个站点根路径并保留 Authorization。无需修改 DSH、PM2 或 Lucky 才能启动。
+正式地址 `https://nas-tools.xuekai.top:8888/toolbox/`：Lucky 转发到 `http://127.0.0.1:4180`，PM2 设置 `NAS_TOOLS_ORIGIN=https://nas-tools.xuekai.top:8888`。网页输入 `.local/agent-token` 里的管理 Token 一次，不需要用户名。浏览器仅保存 30 天签名过期时间的 HttpOnly Cookie，HTTPS 使用 Secure；访问 `/login` 可退出。更换服务端 Token 后重启会令旧 Token 与旧 Cookie 一同失效。
 
 首页含音乐、小爱音乐/控制、进京证、账单、定时任务、出门清单、快捷访问/本地 HTML 和连接测速。DSH 原生终端、旁边记及其他独立插件不属于本程序。新目录没有旧账户、设备和清单；需要外部组件的功能不会仅凭 `npm ci` 自动就绪（如音乐下载器、音箱 Python 环境、飞牛音乐服务、系统 crontab）。
-
-### 内网 IP 直连（HTTPS）
-
-在 `.local/lan.crt`、`.local/lan.key` 放置包含该 IP 的 TLS 证书和私钥。设置 `NAS_TOOLS_HOST=192.168.11.111 npm start` 后仅绑定该网卡，网页入口为 `https://192.168.11.111:4180/toolbox/`，沿用原有网页密码及独立 Agent Token。自签证书需通过可信渠道核验指纹并信任；不要分发私钥。Python 客户端可指定 `SSL_CERT_FILE` 为信任的证书文件、`NAS_TOOLS_URL` 为该 HTTPS 源。
 
 ## Agent 接入
 
 `skills/nas-tools/` 可以单独复制到 Agent 机器，只有 Python 3 标准库依赖。把**整个目录**放入目标 Agent 的 skills 目录（DSH 可放在 `${DSH_HOME:-$HOME/.dsh}/skills/`），开启会重新发现技能的会话。不要将 `.local/` 随技能分发。不能加载 skill 的客户端也能用以下 CLI 或 HTTP API。
 
 ```sh
-# 在 NAS 本机；外部 Agent 则配置自己的 HTTPS URL 和私下分发的 token 文件
-export NAS_TOOLS_URL=http://127.0.0.1:4180
-export NAS_TOOLS_TOKEN_FILE="$PWD/.local/agent-token"
+# 客户端：将同一个管理员 Token 私下配置到 ~/.config/nas-tools/token，权限 0600。
+# URL 固定为 https://nas-tools.xuekai.top:8888，不读取 URL 或 Token 环境变量。
 python3 skills/nas-tools/scripts/nas-tools.py list
 python3 skills/nas-tools/scripts/nas-tools.py help music
 python3 skills/nas-tools/scripts/nas-tools.py call checklist GET /
@@ -40,7 +35,7 @@ python3 skills/nas-tools/scripts/nas-tools.py call checklist GET /
 | `GET /api/v1/tools/<name>` | 方法、路径模板、输入说明和副作用 |
 | `POST /api/v1/tools/<name>` | `application/json`，如 `{"module":"assistant","method":"GET","path":"/state"}`（小爱）；一般只需 `method,path`，写入可带 `body` |
 
-目录包括 `music`、`xiaoai`、`bill-manager`、`cron`、`beijing-pass`、`checklist`、`bookmarks`、`local-pages`。用发现接口提供的路由白名单执行；Agent Token 不能直接调用网页 API。登录/安装、改变可操作的文件根目录、进京证办理、定时任务写入、账单上传导出均不对该 Token 开放；读取私人内容和控制真实设备仍需用户授权。账单附件转换也在同一个 `skills/nas-tools/` 内。通过 `POST /api/v1/tools/bill-manager/convert` 发送 multipart（`wechat`, `alipay`, `cmb` 文件字段），返回仅含本次明细的 xlsx；不会上传到正式账单库。首次使用见 [账单整理手册](skills/nas-tools/references/bills.md)。
+目录包括 `music`、`xiaoai`、`bill-manager`、`cron`、`beijing-pass`、`checklist`、`bookmarks`、`local-pages`。网页与 Agent 共用管理员权限；Bearer 也可访问网页 API。CLI 的 help 列出常用操作；定时任务写入和立即运行均按 NAS 用户身份执行，仅向可信设备分发 Token，且不要随技能包分发。账单附件转换也在同一个 `skills/nas-tools/` 内。通过 `POST /api/v1/tools/bill-manager/convert` 发送 multipart（`wechat`, `alipay`, `cmb` 文件字段），返回仅含本次明细的 xlsx；不会上传到正式账单库。首次使用见 [账单整理手册](skills/nas-tools/references/bills.md)。
 
 ```sh
 python3 skills/nas-tools/scripts/nas-tools.py convert-bills --wechat 本期微信.xlsx -o 整理结果.xlsx

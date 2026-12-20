@@ -28,15 +28,11 @@ def main():
     conv.add_argument('--wechat-notes', type=Path, help='已核对的交易单号到备注文本的 JSON 文件')
     conv.add_argument('-o','--output', required=True, type=Path, help='新建 xlsx；不覆盖已有文件')
     a = parser.parse_args()
-    origin = os.getenv('NAS_TOOLS_URL', 'http://127.0.0.1:4180').rstrip('/')
-    url = parse.urlsplit(origin)
-    if (url.scheme != 'https' and not (url.scheme == 'http' and url.hostname in ('127.0.0.1','localhost','::1'))) or not url.hostname or url.username or url.password or url.query or url.fragment or url.path:
-        parser.error('NAS_TOOLS_URL 必须是 HTTPS 站点地址或本机 HTTP 地址，不带路径或凭据')
-    token = os.getenv('NAS_TOOLS_TOKEN')
-    if not token and os.getenv('NAS_TOOLS_TOKEN_FILE'):
-        token = Path(os.environ['NAS_TOOLS_TOKEN_FILE']).expanduser().read_text().strip()
-    if not token:
-        parser.error('请配置 NAS_TOOLS_TOKEN_FILE 或 NAS_TOOLS_TOKEN；不要在对话中粘贴密钥')
+    origin = 'https://nas-tools.xuekai.top:8888'
+    key = Path.home() / '.config/nas-tools/token'
+    try: token = key.read_text().strip()
+    except FileNotFoundError: token = ''
+    if not token: parser.error('未配置 NAS Tools Token：请将管理 Token 写入 ~/.config/nas-tools/token（建议权限 0600）')
     endpoint = origin + '/api/v1/tools'
     if a.action == 'convert-bills':
         if a.output.exists(): parser.error('输出文件已存在，不会覆盖')

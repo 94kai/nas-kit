@@ -3,7 +3,7 @@ name: nas-tools
 description: 在用户的 NAS 工具箱中查看或修改出门清单、查询书签和本地页面、搜索下载音乐、管理小爱音箱和播放列表、查看进京证、定时任务或转换新账单附件、整理或核对已导入的账单时使用。通过独立 API 发现与调用工具，不需要 DSH 插件。
 ---
 
-从本技能目录运行（不在 NAS 也可以，使用部署者配置的 URL 和 Agent 密钥）。使用 Python 3 标准库，不安装额外依赖。若连接或认证失败，说明需要启动服务、建立可信连接或配置 `NAS_TOOLS_URL` / `NAS_TOOLS_TOKEN_FILE`，不要读取或展示密钥，也不要改用网页管理员权限。
+从本技能目录运行，使用 Python 3 标准库。服务地址固定为 `https://nas-tools.xuekai.top:8888`，只从 `~/.config/nas-tools/token` 读取管理员 Token。未配置就提示用户将 Token 安全写入该文件（权限 0600），不要请用户在对话中粘贴密钥。
 
 1. `python3 scripts/nas-tools.py list`：列出当前服务开放的工具。
 2. `python3 scripts/nas-tools.py help <工具名>`：读取受支持方法、路径、输入和副作用。不要猜路径。
@@ -13,4 +13,4 @@ description: 在用户的 NAS 工具箱中查看或修改出门清单、查询�
 
 示例：用户要查看出门清单时运行 `python3 scripts/nas-tools.py call checklist GET /`；询问账单导入情况时用 `python3 scripts/nas-tools.py call bill-manager GET /summary`，不要默认取账目正文。
 
-只在用户明确请求的范围内读取私人数据。删除、批量移动/改标签、覆盖规则、下载、播放、控制设备或开启麦克风前，确认目标和范围。清单与书签写入先读取最新 revision；409 时重新读取，不盲重试。写入超时先查状态，不自动重复提交。授权、安装、改变网页正式账单或导出正式账单、定时任务写入、进京证提交仅在本人网页完成；不要绕过服务直接改数据。
+只在用户明确请求的范围内读取私人数据。删除、批量移动/改标签、覆盖规则、下载、播放、控制设备或开启麦克风前，确认目标和范围。清单与书签写入先读取最新 revision；409 时重新读取，不盲重试。写入超时先查状态，不自动重复提交。网页和 skill 同为管理员权限。定时任务支持 `call cron POST /jobs` 新建、`PUT /jobs/<name>` 修改、`DELETE /jobs/<name>` 删除、`POST /sync` 同步、`POST /run` 立即运行（body 为 `{"name":"任务名"}`）。先用 `help cron` 看参数，仅按用户明确要求操作；覆盖外来 crontab 条目必须单独确认，不自动重试立即运行。不要绕过服务改数据。
