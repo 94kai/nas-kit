@@ -81,8 +81,7 @@ function createFeature(React) {
         h('footer',{className:'oc-foot'},h('span',null,`当前显示 ${shown.length} 件 · ${person==='全部'?'全部成员':person}已准备 ${scoped.filter(i=>i.checked).length} / ${scoped.length}`),h('button',{className:'oc-btn',disabled:busy||!done,onClick:()=>setMode({type:'reset'})},'↻ 下一次出门')),
         h('div',{className:'oc-notice',role:'status','aria-live':'polite'},busy?'正在保存…':notice),
         h('div',{className:'oc-muted'},'自动保存到服务端 · 在全部成员、自定义顺序下可用 ↑ ↓ 调整物品顺序'),
-        mode?h(Dialog,{key:mode.type+(mode.item?.id||''),mode,busy,error,onClose:()=>setMode(null),onSubmit:async action=>{if(await mutate(action)){setMode(null);}}}):null)),
-        h(KitTabBar,{active:PANEL,open,chat}));
+        mode?h(Dialog,{key:mode.type+(mode.item?.id||''),mode,busy,error,onClose:()=>setMode(null),onSubmit:async action=>{if(await mutate(action)){setMode(null);}}}):null)));
     }
     return { inject:['slots','locale','layout'], apply(ctx) {
       ctx.effect(()=>ctx.locale.register(PANEL,{zh:{title:'出门清单'},en:{title:'Outing checklist'}}));

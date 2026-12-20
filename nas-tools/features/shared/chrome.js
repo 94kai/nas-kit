@@ -2,12 +2,6 @@
 // Keep panel keys in sync with the registrations in features/*/client.js.
 const KIT_HOME = 'pocket-kit.home';
 const KIT_LAST_KEY = 'pocket-kit.last-panel.v1';
-const KIT_TABS_KEY = 'pocket-kit.tabs.v1';
-const KIT_TAB_LIMIT = 3;
-const KIT_TAB_EVENT = 'pocket-kit:tabs-changed';
-// Tab roots the first launch pins: 清单 · 小爱音乐. Users edit this on the home page.
-const KIT_DEFAULT_TABS = ['local.outing-checklist', 'pocket-kit.xiaoai'];
-const KIT_HOME_ACCENT = '#6f5cf0';
 const KIT_PANELS = new Set([
   'pocket-kit.home',
   'pocket-kit.music',
@@ -57,30 +51,6 @@ function kitToolMap() {
 // meta: { card, title, accent, order, icon: () => svg }
 function kitRegisterTool(panel, meta) { kitToolMap().set(panel, { panel, ...meta }); }
 function kitTool(panel) { return kitToolMap().get(panel); }
-function kitTools() { return [...kitToolMap().values()].sort((a, b) => (a.order || 0) - (b.order || 0)); }
-
-// ---- Tab bar configuration ----
-function kitTabs() {
-  let list = null;
-  try { const raw = kitStorage()?.getItem(KIT_TABS_KEY); if (raw) list = JSON.parse(raw); } catch {}
-  if (!Array.isArray(list)) list = KIT_DEFAULT_TABS;
-  return list.filter(id => typeof id === 'string' && KIT_PANELS.has(id)).slice(0, KIT_TAB_LIMIT);
-}
-function kitSaveTabs(list) {
-  try { kitStorage()?.setItem(KIT_TABS_KEY, JSON.stringify(list.slice(0, KIT_TAB_LIMIT))); } catch {}
-  try { window.dispatchEvent(new Event(KIT_TAB_EVENT)); } catch {}
-}
-function kitUseTabs() {
-  const [tabs, setTabs] = React.useState(kitTabs);
-  React.useEffect(() => {
-    const reload = () => setTabs(kitTabs());
-    window.addEventListener(KIT_TAB_EVENT, reload);
-    window.addEventListener('storage', reload);
-    return () => { window.removeEventListener(KIT_TAB_EVENT, reload); window.removeEventListener('storage', reload); };
-  }, []);
-  return tabs;
-}
-
 const KIT_HISTORY_KEY = Symbol.for('pocket-kit.history.v1');
 
 function kitPanelDepth(id) {
@@ -157,40 +127,6 @@ function KitPencilIcon() {
 }
 
 // ---- Tab bar: 首页 · (up to 3 pinned tools) ----
-// Every rule is scoped under .kit-tabbar / .kit-fabwrap: page-level control
-// resets (.pk-media button, ...) are more specific than a bare .kit-tab and
-// would otherwise turn the tabs into bordered boxes.
-const KIT_TABBAR_CSS = `.kit-tabbar{flex:none;box-sizing:border-box;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;height:calc(58px + env(safe-area-inset-bottom,0px));padding:6px 6px calc(4px + env(safe-area-inset-bottom,0px));overflow:hidden;border-top:1px solid color-mix(in srgb,var(--dsw-alias-label-primary) 9%,transparent);background:color-mix(in srgb,var(--dsw-alias-bg-base) 92%,transparent);backdrop-filter:blur(16px);position:relative;z-index:4}
-.kit-tabbar .kit-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:100%;min-width:0;min-height:0;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-tertiary);font-family:inherit;font-size:10.5px;font-weight:500;line-height:1.15;cursor:pointer;text-decoration:none}
-.kit-tabbar .kit-tab .kit-tab-pill{display:grid;place-items:center;flex:none;width:44px;height:29px;border-radius:15px;color:inherit;transition:background-color .15s,color .15s}
-.kit-tabbar .kit-tab .kit-tab-pill svg{width:23px;height:23px}
-.kit-tabbar .kit-tab .kit-tab-label{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.kit-tabbar .kit-tab[aria-current=page]{color:var(--dsw-alias-label-primary);font-weight:650}
-.kit-tabbar .kit-tab[aria-current=page] .kit-tab-pill{background:color-mix(in srgb,var(--kit-accent) 15%,var(--dsw-alias-bg-base));color:var(--kit-accent)}
-.kit-tabbar .kit-tab:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px;border-radius:12px}
-@media(prefers-reduced-motion:reduce){.kit-tabbar .kit-tab .kit-tab-pill{transition:none}}
-`;
-
-// Pages render this at the bottom of their root section. Tab roots highlight
-// themselves; pages opened from the home grid highlight 首页. 会话 is the round
-// chat button floating above the bar, so the bar only carries 首页 + pinned tools.
-function KitTabBar({ active, open }) {
-  const tabs = kitUseTabs();
-  const items = [{ id: KIT_HOME, label: '首页', accent: KIT_HOME_ACCENT, icon: KitHomeIcon }];
-  for (const id of tabs) {
-    const meta = kitTool(id);
-    if (meta) items.push({ id, label: meta.title, accent: meta.accent, icon: meta.icon });
-  }
-  const current = items.some(item => item.id === active) ? active : KIT_HOME;
-  const tab = (item, onClick) => h('button', { key: item.id, type: 'button', className: 'kit-tab', style: { '--kit-accent': item.accent },
-    'aria-current': current === item.id ? 'page' : undefined, onClick },
-    h('span', { className: 'kit-tab-pill' }, h(item.icon)), h('span', { className: 'kit-tab-label' }, item.label));
-  return h(React.Fragment, null, h('style', null, KIT_TABBAR_CSS),
-    h('nav', { className: 'kit-tabbar', role: 'navigation', 'aria-label': '工具箱导航' },
-      ...items.map(item => tab(item, () => open(item.id)))));
-}
-
-// ---- App bar: pinned pages show their icon chip; pages opened from home show a back arrow ----
 const KIT_APPBAR_CSS = `.kit-appbar{flex:none;display:flex;align-items:center;gap:2px;height:52px;padding:0 2px;min-width:0}
 .kit-appbar .kit-appbar-icon{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;flex:none;margin-left:6px;background:color-mix(in srgb,var(--kit-accent) 14%,var(--dsw-alias-bg-base));color:var(--kit-accent)}
 .kit-appbar .kit-appbar-icon svg{width:16px;height:16px}
@@ -206,8 +142,7 @@ const KIT_APPBAR_CSS = `.kit-appbar{flex:none;display:flex;align-items:center;ga
 .kit-appbar :is(button):focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}`;
 
 function KitAppBar({ panel, title, accent, icon, actions, open }) {
-  const tabs = kitUseTabs();
-  const root = panel === KIT_HOME || tabs.includes(panel);
+  const root = panel === KIT_HOME;
   return h(React.Fragment, null, h('style', null, KIT_APPBAR_CSS),
     h('header', { className: 'kit-appbar', style: accent ? { '--kit-accent': accent } : undefined },
       root ? (icon ? h('span', { className: 'kit-appbar-icon' }, h(icon)) : null)

@@ -209,8 +209,7 @@ function createFeature(React) {
       const meta=kitTool(page.panel);
       return h('section',{className:'pk-media','aria-label':page.title},h('style',null,css),
         h(KitAppBar,{panel:page.panel,title:page.title,accent:meta?.accent,icon:meta?.icon,open}),
-        h('div',{className:'pk-media-scroll'},h('div',{className:'pk-media-inner'},h(page.view))),
-        h(KitTabBar,{active:page.panel,open,chat}));
+        h('div',{className:'pk-media-scroll'},h('div',{className:'pk-media-inner'},h(page.view))));
     }
     return {inject:['slots','layout','locale'],apply(ctx){
       for(const page of pages){

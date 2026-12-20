@@ -165,7 +165,7 @@ function createFeature(React) {
     const views={'beijing-pass':createBeijingPassView(React,shared),'bill-manager':createBillManagerView(React,shared),'cron':createCronView(React,shared)};
     function Icon({path}){return h('svg',{width:21,height:21,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.65,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:path}));}
     // Root section = app bar + scrolling content + tab bar; dense pages keep their own inner flex column.
-    function Page({entry,chat,open}){const [id,title]=entry,t=translate,dense=['bill-manager'].includes(id),panel='pocket-kit.'+id,meta=kitTool(panel);return h('section',{className:'pk-util'+(dense?' pk-dense-page':''),'aria-label':t(id)},h('style',null,css),h(KitAppBar,{panel,title:t(id),accent:meta?.accent,icon:meta?.icon,open}),h('div',{className:'pk-u-inner'},h(views[id],{chat,home:()=>open(KIT_HOME)})),h(KitTabBar,{active:panel,open,chat}));}
+    function Page({entry,chat,open}){const [id,title]=entry,t=translate,dense=['bill-manager'].includes(id),panel='pocket-kit.'+id,meta=kitTool(panel);return h('section',{className:'pk-util'+(dense?' pk-dense-page':''),'aria-label':t(id)},h('style',null,css),h(KitAppBar,{panel,title:t(id),accent:meta?.accent,icon:meta?.icon,open}),h('div',{className:'pk-u-inner'},h(views[id],{chat,home:()=>open(KIT_HOME)})));}
     return {inject:['slots','layout','locale'],apply(ctx){
       const zh={...messages,...Object.fromEntries(entries.flatMap(([id,title,description])=>[[id,title],[id+'-description',description]]))};zh.back='返回工具箱';
       translate=value=>zh[value]??value;

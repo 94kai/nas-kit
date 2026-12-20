@@ -143,8 +143,7 @@ function createFeature(React) {
             h('div', { className: 'shortcuts-links-note-heading' }, t('notes')),
             h('pre', { className: 'shortcuts-links-notes' }, item.notes || t('noNotes')),
             item.notes ? h('button', { className: 'shortcuts-links-button', onClick: () => copy(item.notes) }, t('copyNotes')) : null,
-          ))))),
-        h(KitTabBar, { active: 'shortcuts', open, chat }));
+          ))))));
     }
     return {
       inject: ['slots', 'locale', 'layout'],
