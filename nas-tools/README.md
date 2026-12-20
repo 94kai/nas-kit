@@ -13,9 +13,13 @@ npm run keys     # 首次生成两个独立的 0600 文件；不会打印或覆�
 npm start
 ```
 
-打开 **http://127.0.0.1:4180/toolbox/**（这里的本机是 NAS）。浏览器弹出认证框时用户名填 `nas`，密码在 `.local/web-password`，只给本人使用。服务仅监听回环地址。其他机器通过可信隧道或 HTTPS 反代访问，**不要把 Basic 或 Bearer 凭据发到明文局域网地址**。用 `NAS_TOOLS_PORT` 指定监听端口，`NAS_TOOLS_ORIGIN` 指定浏览器实际使用的站点源（例如 `https://tools.example.org`）；转发整个站点根路径并保留 Authorization。无需修改 DSH、PM2 或 Lucky 才能启动。
+打开 **http://127.0.0.1:4180/toolbox/**（这里的本机是 NAS）。浏览器弹出认证框时用户名填 `nas`，密码在 `.local/web-password`，只给本人使用。服务默认仅监听回环地址。其他机器通过可信隧道或 HTTPS 反代访问，**不要把 Basic 或 Bearer 凭据发到明文局域网地址**。用 `NAS_TOOLS_PORT` 指定监听端口，`NAS_TOOLS_ORIGIN` 指定浏览器实际使用的站点源（例如 `https://tools.example.org`）；转发整个站点根路径并保留 Authorization。无需修改 DSH、PM2 或 Lucky 才能启动。
 
 首页含音乐、小爱音乐/控制、进京证、账单、定时任务、出门清单、快捷访问/本地 HTML 和连接测速。DSH 原生终端、旁边记及其他独立插件不属于本程序。新目录没有旧账户、设备和清单；需要外部组件的功能不会仅凭 `npm ci` 自动就绪（如音乐下载器、音箱 Python 环境、飞牛音乐服务、系统 crontab）。
+
+### 内网 IP 直连（HTTPS）
+
+在 `.local/lan.crt`、`.local/lan.key` 放置包含该 IP 的 TLS 证书和私钥。设置 `NAS_TOOLS_HOST=192.168.11.111 npm start` 后仅绑定该网卡，网页入口为 `https://192.168.11.111:4180/toolbox/`，沿用原有网页密码及独立 Agent Token。自签证书需通过可信渠道核验指纹并信任；不要分发私钥。Python 客户端可指定 `SSL_CERT_FILE` 为信任的证书文件、`NAS_TOOLS_URL` 为该 HTTPS 源。
 
 ## Agent 接入
 

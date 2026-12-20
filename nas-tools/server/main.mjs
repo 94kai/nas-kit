@@ -1,4 +1,6 @@
 import { createServer } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
+import { isIPv4 } from 'node:net';
 import { timingSafeEqual,createHash } from 'node:crypto';
 import { readFile, access } from 'node:fs/promises';
 import { Readable } from 'node:stream';
@@ -8,7 +10,14 @@ import { failure } from '../lib/http-adapter.mjs';
 
 process.umask(0o077);
 const port=Number(process.env.NAS_TOOLS_PORT || 4180);
-const origin=new URL(process.env.NAS_TOOLS_ORIGIN || `http://127.0.0.1:${port}`).origin;
+const host=process.env.NAS_TOOLS_HOST || '127.0.0.1';
+if(!isIPv4(host) || host==='0.0.0.0') throw Error('请选择明确的本机 IPv4 地址');
+const lan=host!=='127.0.0.1';
+const origin=new URL(process.env.NAS_TOOLS_ORIGIN || `${lan?'https':'http'}://${host}:${port}`).origin;
+const server=lan ? createSecureServer({
+  cert:await readFile(new URL('../.local/lan.crt',import.meta.url)),
+  key:await readFile(new URL('../.local/lan.key',import.meta.url)),
+}) : createServer();
 const dir=new URL('../dist/standalone/', import.meta.url);
 const types=new Map(Object.entries({'index.html':'text/html; charset=utf-8','shell.js':'text/javascript','pocket-kit.js':'text/javascript','react-runtime.js':'text/javascript','theme.css':'text/css'}));
 await access(new URL('index.html',dir)).catch(()=>{throw Error('请先 npm run build');});
@@ -59,7 +68,7 @@ async function dispatch(req,signal) {
   let input;try{input=await request.json();}catch{return failure(400,'无效 JSON');}
   return callTool(tool,input,signal);
 }
-const server=createServer(async(req,res)=>{
+server.on('request',async(req,res)=>{
   const controller=new AbortController();res.on('close',()=>controller.abort());
   try {
     const response=await dispatch(req,controller.signal);
@@ -67,6 +76,6 @@ const server=createServer(async(req,res)=>{
     if(response.body)await pipeline(Readable.fromWeb(response.body),res);else res.end();
   } catch(e){if(res.headersSent){res.destroy();return;}res.writeHead(e.status||500,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify({error:e.status?e.message:'服务暂不可用，请检查功能配置'}));}
 });
-server.listen(port,'127.0.0.1',()=>{kit=toolbox();console.log(`NAS Tools: ${origin}/toolbox/（监听 127.0.0.1:${port}）`);});
+server.listen(port,host,()=>{kit=toolbox();console.log(`NAS Tools: ${origin}/toolbox/（监听 ${host}:${port}）`);});
 async function stop(){server.close();server.closeAllConnections();await kit?.close();}
 process.once('SIGINT',stop);process.once('SIGTERM',stop);
