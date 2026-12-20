@@ -84,7 +84,7 @@ pm2 restart dsh
 pm2 restart dsh-rescue
 ```
 
-PM2 分别运行 `~/.local/bin/dsh-start.sh` 和 `~/.local/bin/dsh-rescue-start.sh`。两个启动器使用本机 fnm 的 Node.js `v26.13.1`，从 `~/.local/share/dsh-runtime/current` 运行已安装的 DSH；重启不访问 npm，也不依赖 npx 缓存。更新时从官方 npm 的 `latest` 渠道确认版本，装到 `~/.local/share/dsh-runtime/releases/<版本>` 后切换 `current` 链接，再逐个重启和验证。旧的 PM2 `npx` 条目需要重新注册；只编辑首次启动脚本不会改变已有条目。NAS 的 `pm2-xuekai.service` 开机用 `pm2 resurrect` 恢复 `pm2 save` 保存的配置。
+PM2 分别运行 `~/.local/bin/dsh-start.sh` 和 `~/.local/bin/dsh-rescue-start.sh`。两个启动器使用本机 fnm 的 Node.js `v26.13.1`，通过 `npx --yes --registry=https://registry.npmjs.org @deepseek-ai/dsh@latest` 在启动时解析官方 npm 的 `latest` 标签，不固定版本；正在运行的进程不会自动升级。重启可能需要访问 npm 下载新版本。只编辑首次启动脚本不会改变已有 PM2 条目。NAS 的 `pm2-xuekai.service` 开机用 `pm2 resurrect` 恢复 `pm2 save` 保存的配置。
 
 ## 私人配置
 
