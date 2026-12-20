@@ -1,22 +1,24 @@
 # nas-kit 仓库索引
 
-本仓库把两个**相互独立**的个人项目放在同一套 Git 历史和工作区里，便于一起阅读、提交和维护。合并的只是代码仓库，不是运行环境。
+本仓库把三个**相互独立**的个人项目放在同一套 Git 历史和工作区里，便于一起阅读、提交和维护。合并的只是代码仓库，不是运行环境。
 
 | 目录 | 项目 | 是什么 | 怎么运行 |
 | --- | --- | --- | --- |
+| [`nas-tools/`](nas-tools/) | 独立 NAS 工具箱 | 前后端、Agent HTTP API 与可分发 skills。独立版本的新功能在此迭代。 | 在本目录构建后 `npm start`，见 [启动和切换手册](nas-tools/README.md)。 |
 | [`dsh-plugin/`](dsh-plugin/) | 随身工具箱 · Pocket Kit（`@local/pocket-kit`） | DSH 插件。按功能分模块的个人工具包：进京证、健康、终端、记账单、定时任务、音乐、小爱音箱、旁边记、快捷访问等，界面在现有 DSH GUI 的「工具箱」里。同目录 [`plugins/`](dsh-plugin/plugins/) 放不随工具箱安装的独立插件：`@local/dsh-accent`（实例配色）、`@local/aside-note`（旁边记，2.0.0 起从工具箱抽出）、`@local/file-preview`（DSH 原生右侧栏文件预览，音频与视频播放）。 | 构建后以 `link:` 方式安装进 DSH 的 `web` profile；不单独监听端口，不替代 DSH 服务。 |
 | [`android/`](android/) | Android Agent（`dsh-android-agent`） | 装在手机上的 DSH 客户端：WebView 宿主 + 原生聊天/下载，桌面三个入口 Agent、聊天、工具箱；只按用户保存的 HTTP(S) 网址直连访问。 | Android Studio/Gradle 构建调试 APK（仓库内 `android/scripts/build-android.sh`），装到手机；不依赖、不启动 DSH 宿主或业务服务。 |
 
 ## 先读哪个文件
 
-- 改工具箱：本文件 → [`dsh-plugin/AGENTS.md`](dsh-plugin/AGENTS.md) → 对应的 `dsh-plugin/docs/`。
+- 改独立工具箱：本文件 → [`nas-tools/AGENTS.md`](nas-tools/AGENTS.md) → [`nas-tools/README.md`](nas-tools/README.md)。
+- 改旧版 DSH 工具箱：本文件 → [`dsh-plugin/AGENTS.md`](dsh-plugin/AGENTS.md) → 对应的 `dsh-plugin/docs/`。
 - 发用户通知：[Server酱 Max 通知指南](dsh-plugin/docs/notifications.md) 与 [消息模板](dsh-plugin/docs/notifications-scmax.md)；官方发送格式见 <https://doc.max.ft07.com/guide/send-markdown.md>。
 - 改 Android 客户端：本文件 → [`android/AGENTS.md`](android/AGENTS.md) → [`android/README.md`](android/README.md) 与 `android/docs/android.md`。
 - 子项目的 `AGENTS.md` 和文档是第一手规范；本文件只做导航，不覆盖它们的约束。
 
 ## 边界
 
-- 两个子项目不得互相依赖、导入、启动或修改对方的代码与配置。共用仓库不等于共用运行时，也不构成拆包、合并安装包或共享数据的理由。
+- 各子项目不得互相依赖、导入、启动或修改对方的代码与配置。共用仓库不等于共用运行时，也不构成拆包、合并安装包或共享数据的理由。
 - 一次任务默认只改一个子项目；需要跨项目改动时先说明范围并取得同意。
 - 私有数据、凭据、构建产物分别放在各子项目的 `.local/`，已被 Git 忽略；不得写入文档、提交或发布包。
 - 不因本仓库合并而修改 DSH 宿主、飞牛 Nginx/Lucky、PM2 进程或其他旁路服务；宿主与设备侧的操作仍按子项目文档的授权和风险说明执行。

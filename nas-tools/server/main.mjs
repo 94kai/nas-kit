@@ -1,0 +1,72 @@
+import { createServer } from 'node:http';
+import { timingSafeEqual,createHash } from 'node:crypto';
+import { readFile, access } from 'node:fs/promises';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { toolbox,callTool } from './tools.mjs';
+import { failure } from '../lib/http-adapter.mjs';
+
+process.umask(0o077);
+const port=Number(process.env.NAS_TOOLS_PORT || 4180);
+const origin=new URL(process.env.NAS_TOOLS_ORIGIN || `http://127.0.0.1:${port}`).origin;
+const dir=new URL('../dist/standalone/', import.meta.url);
+const types=new Map(Object.entries({'index.html':'text/html; charset=utf-8','shell.js':'text/javascript','pocket-kit.js':'text/javascript','react-runtime.js':'text/javascript','theme.css':'text/css'}));
+await access(new URL('index.html',dir)).catch(()=>{throw Error('请先 npm run build');});
+async function secret(name) {
+  const key=(await readFile(new URL('../.local/'+name,import.meta.url),'utf8').catch(()=>{throw Error('请先 npm run keys');})).trim();
+  if (!/^[0-9a-f]{64}$/.test(key)) throw Error('无效的密钥文件：'+name);return key;
+}
+const web='Basic '+Buffer.from('nas:'+await secret('web-password')).toString('base64');
+const bearer='Bearer '+await secret('agent-token');
+const digest=x=>createHash('sha256').update(x).digest();
+const same=(a,b)=>timingSafeEqual(digest(a||''),digest(b));
+const bad=(status,message)=>Object.assign(Error(message),{status});
+let kit;
+const agentRoot='/api/v1/tools';
+async function dispatch(req,signal) {
+  if (!req.url?.startsWith('/') || req.url.startsWith('//')) return failure(400,'请求路径无效');
+  const url=new URL(req.url,origin), path=url.pathname, method=req.method;
+  const agent=path===agentRoot || path.startsWith(agentRoot+'/');
+  if (!same(req.headers.authorization,agent?bearer:web)) return new Response('需要认证',{status:401,headers:{'www-authenticate':agent?'Bearer realm="nas-tools"':'Basic realm="NAS Tools", charset="UTF-8"'}});
+  if (req.headers.origin && req.headers.origin!==origin || method!=='GET' && method!=='HEAD' && req.headers['sec-fetch-site']==='cross-site') return failure(403,'拒绝跨站请求');
+  if (!agent && (path==='/' || path==='/toolbox')) return new Response(null,{status:302,headers:{location:'/toolbox/'+url.search}});
+  if (!agent && path.startsWith('/toolbox/')) {
+    const asset=path.slice(9)||'index.html'; if (!types.has(asset)) return failure(404,'资源不存在');
+    if (!['HEAD','GET'].includes(method)) return failure(405,'方法无效');
+    return new Response(method==='HEAD'?null:await readFile(new URL(asset,dir)),{headers:{'content-type':types.get(asset),'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'self'; frame-ancestors 'none'"}});
+  }
+  const toolName=path.slice(agentRoot.length+1), tool=kit.catalog.get(toolName);
+  if (agent && method==='GET' && path===agentRoot) return Response.json([...kit.catalog].map(([name,t])=>({name,title:t.title})));
+  if (agent && !tool) return failure(404,'工具不存在');
+  if (agent && method==='GET') return Response.json(tool.help);
+  if (agent && method!=='POST') return failure(405,'仅支持 GET / POST');
+  const handler=kit.routes.get(`${method} ${path}`);
+  if (!agent && !handler) return failure(404,'路由或方法不存在');
+  const streaming=path==='/api/network-speed/upload' || path==='/api/pocket-kit/bill-manager/upload';
+  const init={method,headers:req.headers,signal};
+  if (method!=='GET' && method!=='HEAD') {
+    if (streaming) {init.body=Readable.toWeb(req);init.duplex='half';}
+    else {
+      const limit=2*1024*1024,parts=[];let size=0;
+      if (Number(req.headers['content-length'])>limit) return failure(413,'请求过大');
+      for await(const part of req){size+=part.length;if(size>limit) throw bad(413,'请求过大');parts.push(part);}
+      if(size) init.body=Buffer.concat(parts);
+    }
+  }
+  const request=new Request(url,init);
+  if(!agent)return handler(request);
+  if(request.headers.get('content-type')?.split(';')[0]!=='application/json')return failure(415,'需要 JSON 请求');
+  let input;try{input=await request.json();}catch{return failure(400,'无效 JSON');}
+  return callTool(tool,input,signal);
+}
+const server=createServer(async(req,res)=>{
+  const controller=new AbortController();res.on('close',()=>controller.abort());
+  try {
+    const response=await dispatch(req,controller.signal);
+    res.writeHead(response.status,{'cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff',...Object.fromEntries(response.headers)});
+    if(response.body)await pipeline(Readable.fromWeb(response.body),res);else res.end();
+  } catch(e){if(res.headersSent){res.destroy();return;}res.writeHead(e.status||500,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify({error:e.status?e.message:'服务暂不可用，请检查功能配置'}));}
+});
+server.listen(port,'127.0.0.1',()=>{kit=toolbox();console.log(`NAS Tools: ${origin}/toolbox/（监听 127.0.0.1:${port}）`);});
+async function stop(){server.close();server.closeAllConnections();await kit?.close();}
+process.once('SIGINT',stop);process.once('SIGTERM',stop);
