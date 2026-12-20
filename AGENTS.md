@@ -5,13 +5,13 @@
 | 目录 | 项目 | 是什么 | 怎么运行 |
 | --- | --- | --- | --- |
 | [`nas-tools/`](nas-tools/) | 独立 NAS 工具箱 | 前后端、Agent HTTP API 与可分发 skills。独立版本的新功能在此迭代。 | 在本目录构建后 `npm start`，见 [启动和切换手册](nas-tools/README.md)。 |
-| [`dsh-plugin/`](dsh-plugin/) | 随身工具箱 · Pocket Kit（`@local/pocket-kit`） | DSH 插件。按功能分模块的个人工具包：进京证、健康、终端、记账单、定时任务、音乐、小爱音箱、旁边记、快捷访问等，界面在现有 DSH GUI 的「工具箱」里。同目录 [`plugins/`](dsh-plugin/plugins/) 放不随工具箱安装的独立插件：`@local/dsh-accent`（实例配色）、`@local/aside-note`（旁边记，2.0.0 起从工具箱抽出）、`@local/file-preview`（DSH 原生右侧栏文件预览，音频与视频播放）。 | 构建后以 `link:` 方式安装进 DSH 的 `web` profile；不单独监听端口，不替代 DSH 服务。 |
+| [`dsh-plugin/plugins/`](dsh-plugin/plugins/) | DSH 独立插件 | 旁边记、文件预览、实例配色等按包维护。 | 只安装所需子包。 |
 | [`android/`](android/) | Android Agent（`dsh-android-agent`） | 装在手机上的 DSH 客户端：WebView 宿主 + 原生聊天/下载，桌面三个入口 Agent、聊天、工具箱；只按用户保存的 HTTP(S) 网址直连访问。 | Android Studio/Gradle 构建调试 APK（仓库内 `android/scripts/build-android.sh`），装到手机；不依赖、不启动 DSH 宿主或业务服务。 |
 
 ## 先读哪个文件
 
 - 改独立工具箱：本文件 → [`nas-tools/AGENTS.md`](nas-tools/AGENTS.md) → [`nas-tools/README.md`](nas-tools/README.md)。
-- 改旧版 DSH 工具箱：本文件 → [`dsh-plugin/AGENTS.md`](dsh-plugin/AGENTS.md) → 对应的 `dsh-plugin/docs/`。
+- 改 DSH 独立插件：本文件 → [`dsh-plugin/AGENTS.md`](dsh-plugin/AGENTS.md) → 对应插件 README。
 - 发用户通知：[Server酱 Max 通知指南](dsh-plugin/docs/notifications.md) 与 [消息模板](dsh-plugin/docs/notifications-scmax.md)；官方发送格式见 <https://doc.max.ft07.com/guide/send-markdown.md>。
 - 改 Android 客户端：本文件 → [`android/AGENTS.md`](android/AGENTS.md) → [`android/README.md`](android/README.md) 与 `android/docs/android.md`。
 - 子项目的 `AGENTS.md` 和文档是第一手规范；本文件只做导航，不覆盖它们的约束。
@@ -26,9 +26,9 @@
 ## 本机路径
 
 - 仓库根目录：`/home/xuekai/project/nas-kit/`
-- 工具箱源码与 DSH `link:` 安装目标：`/home/xuekai/project/nas-kit/dsh-plugin/`
-- 工具箱私有运行数据：`/home/xuekai/project/nas-kit/dsh-plugin/.local/`
-- 进京证凭据配置：`/home/xuekai/project/nas-kit/dsh-plugin/.local/data/beijing-pass/config.json`
+- 工具箱源码：`/home/xuekai/project/nas-kit/nas-tools/`
+- 工具箱私有运行数据：`/home/xuekai/project/nas-kit/nas-tools/.local/`
+- 进京证凭据配置：`/home/xuekai/project/nas-kit/nas-tools/.local/data/beijing-pass/config.json`
 - Android 客户端源码：`/home/xuekai/project/nas-kit/android/`
 - Android 私有构建产物、调试签名与 Gradle 缓存：`/home/xuekai/project/nas-kit/android/.local/`
 - 兼容软链：`/home/xuekai/project/dsh-plugin/` 指向 `nas-kit/` 下的对应子目录，供 DSH 工作区与 PM2 等旧引用继续使用；不要把软链当独立仓库开发，也不要在未经用户确认时删除。
@@ -36,8 +36,8 @@
 ## 常用命令
 
 ```sh
-# 工具箱：构建、语法检查和测试
-cd dsh-plugin && npm run verify
+# 独立工具箱：构建网页
+cd nas-tools && npm run build
 
 # Android：源码检查与策略测试（无 JDK 时 Java 部分跳过）
 cd android && npm test
