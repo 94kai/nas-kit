@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ 的冷启动窗口直接用 Jot 纸色和 Jot 图标，不再闪一下系统默认白底和 Agent 图标。 -->
+    <style name="Theme.Jot" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/widget_paper</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSplashScreenBackground">@color/widget_paper</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_entry_jot</item>
+    </style>
+</resources>

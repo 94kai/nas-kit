@@ -44,7 +44,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity tools:ignore="UnusedAttribute" android:name=".JotActivity" android:exported="true" android:taskAffinity="top.fnaio.direct.jot" android:documentLaunchMode="intoExisting" android:label="Jot" android:icon="@mipmap/ic_entry_jot" android:windowSoftInputMode="adjustResize" android:enableOnBackInvokedCallback="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboardHidden">
+        <activity tools:ignore="UnusedAttribute" android:theme="@style/Theme.Jot" android:name=".JotActivity" android:exported="true" android:taskAffinity="top.fnaio.direct.jot" android:documentLaunchMode="intoExisting" android:label="Jot" android:icon="@mipmap/ic_entry_jot" android:windowSoftInputMode="adjustResize" android:enableOnBackInvokedCallback="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

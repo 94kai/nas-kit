@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Jot 入口：纸色启动窗口 + 深色状态栏图标，冷启动不再白闪、状态栏不再看不清。 -->
+    <style name="Theme.Jot" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/widget_paper</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

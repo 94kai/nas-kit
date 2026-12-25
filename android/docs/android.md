@@ -195,6 +195,17 @@ export ANDROID_HOME=/你的/android-sdk
 
 源码检查：`cd android && npm test`（Node 静态/VM 测试 + Java 访问策略与下载策略断言；需要 `JAVA_HOME` 指向 JDK 17，否则 Java 部分失败）。编译/Lint 通过不等于装机或真机 UI 验收。
 
+## 0.23.8 变更
+
+- Jot 入口改用独立主题 `Theme.Jot`：启动窗口、窗口底色和 WebView 首帧统一是 Jot 的纸色，状态栏/导航栏图标强制深色（`windowLightStatusBar`/`windowLightNavigationBar`），修掉纸色底上状态栏字看不清、以及冷启动从主题白底切到纸色的闪一下。
+- Android 12+ 的冷启动窗口用纸色底和 Jot 图标（`windowSplashScreen*`），不再闪系统默认白底。
+- 版本 0.23.8（versionCode 101），同一签名可覆盖升级。
+
+## 0.23.7 变更
+
+- Jot 入口去掉首帧白屏：窗口与 WebView 底色改用 Jot 的 `--paper`，页面首次绘制之前不再闪白。
+- 版本 0.23.7（versionCode 100），同一签名可覆盖升级。
+
 ## 0.23.6 变更
 
 - 聊天消息增加时间显示：用户发送、DSH 回复、追问、补充答案和附件气泡都在标题行右侧显示时间，按今天/昨天/同年/跨年自动省略；飞书消息时间来自其 `create_time`，本地生成的条目记录创建时的本机时间。旧历史条目没有时间时不显示。

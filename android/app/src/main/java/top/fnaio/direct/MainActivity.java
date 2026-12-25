@@ -102,7 +102,9 @@ public class MainActivity extends Activity {
         TaskCards.apply(this);
         preferences = getSharedPreferences("endpoint", MODE_PRIVATE);
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.WHITE);
+        int blank = jotEntry() ? jotPaper() : Color.WHITE;
+        root.setBackgroundColor(blank);
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(blank));
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
@@ -295,6 +297,8 @@ public class MainActivity extends Activity {
      */
     private WebView createPage() {
         WebView page = new WebView(this);
+        // 页面首帧之前先铺 Jot 自己的纸色，避免白屏一跳。
+        if (jotEntry()) page.setBackgroundColor(jotPaper());
         // 长按按钮/文字时 WebView 默认会做一次系统触感反馈，DSH 自身并不需要。
         page.setHapticFeedbackEnabled(false);
         WebSettings settings = page.getSettings();
@@ -575,6 +579,9 @@ public class MainActivity extends Activity {
 
     /** Jot 入口：接收提醒深链并打开对应条目。 */
     protected boolean jotEntry() { return false; }
+
+    /** Jot 的纸色（--paper），窗口、WebView 与网页首帧都用它，避免中间闪一下别的颜色。 */
+    private int jotPaper() { return getColor(R.color.widget_paper); }
 
     /** 链接列表标题与编辑提示里显示的入口名。 */
     protected String entryLabel() { return "DSH"; }

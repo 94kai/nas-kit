@@ -7,8 +7,8 @@ android {
         applicationId 'top.fnaio.direct'
         minSdk 26
         targetSdk 35
-        versionCode 99
-        versionName '0.23.6'
+        versionCode 101
+        versionName '0.23.8'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     buildTypes { release { minifyEnabled false } }
