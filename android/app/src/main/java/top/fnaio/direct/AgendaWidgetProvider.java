@@ -179,6 +179,8 @@ public final class AgendaWidgetProvider extends AppWidgetProvider {
         String time = item.optString("time", "09:00");
         String title = item.optString("title", "无标题");
         boolean done = item.optBoolean("done", false);
+        boolean acknowledged = item.optBoolean("ack", false);
+        boolean struck = done || acknowledged;
         boolean today = "今天".equals(entry.day);
         boolean past = today && time.compareTo(LocalTime.now().format(HH_MM)) < 0;
 
@@ -188,10 +190,10 @@ public final class AgendaWidgetProvider extends AppWidgetProvider {
         row.setTextColor(R.id.row_day, context.getColor(today ? R.color.widget_deep : R.color.widget_mut));
 
         row.setTextViewText(R.id.row_time, time);
-        row.setTextColor(R.id.row_time, context.getColor(done ? R.color.widget_faint : past ? R.color.widget_red : R.color.widget_green));
+        row.setTextColor(R.id.row_time, context.getColor(struck ? R.color.widget_faint : past ? R.color.widget_red : R.color.widget_green));
         row.setTextViewText(R.id.row_title, title);
-        row.setTextColor(R.id.row_title, context.getColor(done ? R.color.widget_mut : R.color.widget_ink));
-        if (done) {
+        row.setTextColor(R.id.row_title, context.getColor(struck ? R.color.widget_mut : past ? R.color.widget_red : R.color.widget_ink));
+        if (struck) {
             row.setInt(R.id.row_title, "setPaintFlags", Paint.STRIKE_THRU_TEXT_FLAG | Paint.ANTI_ALIAS_FLAG);
         }
 

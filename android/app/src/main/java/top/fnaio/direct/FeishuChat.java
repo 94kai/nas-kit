@@ -187,7 +187,11 @@ final class FeishuChat {
         }
         for(String name:files){File file=photoFile(name);if(file!=null&&!kept.contains(name))file.delete();}
     }
-    private void add(String role,String text){state.optJSONArray("history").put(obj("role",role,"text",text));}
+    private void add(String role,String text){add(role,text,System.currentTimeMillis());}
+    private void add(String role,String text,long time){
+        state.optJSONArray("history").put(obj("role",role,"text",text,
+            "time",time>0?time:System.currentTimeMillis()));
+    }
     private void ask(String text,boolean reuse,List<byte[]> images)throws Exception{
         if(state.optJSONObject("active")!=null)throw new Problem("还有一轮未结束。",false);
         String root=reuse?state.optString("lastRoot"):"";
@@ -200,7 +204,8 @@ final class FeishuChat {
         List<String> imageKeys=uploadImages(images);
         JSONObject task=obj("phase","send_uncertain","nonce",uuid(),"reused",reuse);
         state.put("active",task);add("mode",reuse?"延续上次话题":"新话题");
-        state.optJSONArray("history").put(obj("role","user","text",text,"images",imageKeys.size(),"photos",savePhotos(images)));save();
+        state.optJSONArray("history").put(obj("role","user","text",text,"images",imageKeys.size(),
+            "photos",savePhotos(images),"time",System.currentTimeMillis()));save();
         try{task.put("id",send(text,root,imageKeys));}
         catch(Problem e){if(e.rejected){state.remove("active");undo(2);save();}throw e;}
         task.put("phase","running");save();
@@ -223,7 +228,8 @@ final class FeishuChat {
         }
         if(option&&label.isEmpty())throw new Problem("该选项不再可用。",false);
         String heading=question.optString("heading"), detail=question.optString("question");
-        add("question",detail.isEmpty()||heading.equals(detail)?heading:heading+"\n\n"+detail);
+        add("question",detail.isEmpty()||heading.equals(detail)?heading:heading+"\n\n"+detail,
+            question.optLong("time",0));
         add("answer",option?label:text);
         JSONArray answered=task.optJSONArray("answered");
         if(answered==null){answered=new JSONArray();task.put("answered",answered);}
@@ -244,12 +250,12 @@ final class FeishuChat {
         JSONObject task=state.optJSONObject("active");
         if(task==null||!task.has("id")){syncAttachments();return;}
         String id=task.getString("id");JSONObject original=message(id);validate(original);
-        if(original.optBoolean("deleted")){finish("飞书中的原提问已撤回。","");return;}
+        if(original.optBoolean("deleted")){finish("飞书中的原提问已撤回。","",System.currentTimeMillis());return;}
         String thread=field(original,"thread_id"), root=field(original,"root_id");
         if(root.isEmpty())root=id;
         long created=original.getLong("create_time");
         ArrayList<JSONObject> found=new ArrayList<>();
-        JSONObject completed=null;String completedRoot="",completedFallback="已完成。";
+        JSONObject completed=null;String completedRoot="",completedFallback="已完成。";long completedTime=0;
         // A newly posted root may not expose a thread ID until it has replies.
         Uri.Builder query=new Uri.Builder().appendQueryParameter("container_id_type",thread.isEmpty()?"chat":"thread")
             .appendQueryParameter("container_id",thread.isEmpty()?config.chat:thread)
@@ -275,9 +281,10 @@ final class FeishuChat {
                     taskCardSeen=true;
                     String footer=footer(card);
                     if("已完成".equals(footer)){
-                        completed=card;completedRoot=root;
+                        completed=card;completedRoot=root;completedTime=item.optLong("create_time",0);
                     }else if("已失败".equals(footer)||"已取消".equals(footer)||"已停止".equals(footer)){
                         completed=card;completedRoot="";completedFallback="DSH "+footer+"。";
+                        completedTime=item.optLong("create_time",0);
                     }
                     continue;
                 }
@@ -293,15 +300,15 @@ final class FeishuChat {
             if(thread.isEmpty())query.appendQueryParameter("start_time",Long.toString(Math.max(0,created/1000-1)));
         }
         addFoundAttachments(found);
-        if(completed!=null){finish(result(completed,completedFallback),completedRoot);return;}
+        if(completed!=null){finish(result(completed,completedFallback),completedRoot,completedTime);return;}
         JSONObject previous=task.optJSONObject("question");
         if(pending!=null&&!thread.isEmpty()&&(previous==null||!sameQuestion(previous,pending))){
             pending.put("revision",uuid());task.put("thread",thread);task.put("question",pending);task.put("phase","needs_input");save();
         }else if(pending==null&&previous!=null){task.remove("question");task.put("phase","running");save();}
     }
-    private void finish(String text,String root)throws IOException{
+    private void finish(String text,String root,long time)throws IOException{
         if(!root.isEmpty())set(state,"lastRoot",root);
-        state.remove("active");add("assistant",text);save();
+        state.remove("active");add("assistant",text,time);save();
     }
     /** 没有进行中的任务时，补收话题里新出现的图片/文件（打开话题、点补收时调用）。 */
     void syncAttachments()throws Exception{
@@ -338,22 +345,23 @@ final class FeishuChat {
         if("interactive".equals(type))return;
         JSONObject body=messageBody(item);if(body==null)return;
         String message=field(item,"message_id"),from=isTarget(item)?"assistant":"user";
-        if("image".equals(type))addAttachment(out,message,"image",field(body,"image_key"),"图片",from);
-        else if("file".equals(type))addAttachment(out,message,"file",field(body,"file_key"),field(body,"file_name"),from);
-        else if("post".equals(type)){JSONObject zh=body.optJSONObject("zh_cn");if(zh!=null)collectPostImages(zh.opt("content"),message,out,from);}
+        long time=item.optLong("create_time",0);
+        if("image".equals(type))addAttachment(out,message,"image",field(body,"image_key"),"图片",from,time);
+        else if("file".equals(type))addAttachment(out,message,"file",field(body,"file_key"),field(body,"file_name"),from,time);
+        else if("post".equals(type)){JSONObject zh=body.optJSONObject("zh_cn");if(zh!=null)collectPostImages(zh.opt("content"),message,out,from,time);}
     }
     private static JSONObject messageBody(JSONObject item){
         try{JSONObject body=item.optJSONObject("body");String content=body==null?"":body.optString("content","");return content.isEmpty()?null:new JSONObject(content);}
         catch(Exception e){return null;}
     }
-    private void collectPostImages(Object node,String message,ArrayList<JSONObject> out,String from){
-        if(node instanceof JSONArray){JSONArray all=(JSONArray)node;for(int i=0;i<all.length();i++)collectPostImages(all.opt(i),message,out,from);}
+    private void collectPostImages(Object node,String message,ArrayList<JSONObject> out,String from,long time){
+        if(node instanceof JSONArray){JSONArray all=(JSONArray)node;for(int i=0;i<all.length();i++)collectPostImages(all.opt(i),message,out,from,time);}
         else if(node instanceof JSONObject){JSONObject element=(JSONObject)node;
-            if("img".equals(field(element,"tag")))addAttachment(out,message,"image",field(element,"image_key"),"图片",from);
-            for(String key:new String[]{"content","elements","columns"})collectPostImages(element.opt(key),message,out,from);
+            if("img".equals(field(element,"tag")))addAttachment(out,message,"image",field(element,"image_key"),"图片",from,time);
+            for(String key:new String[]{"content","elements","columns"})collectPostImages(element.opt(key),message,out,from,time);
         }
     }
-    private void addAttachment(ArrayList<JSONObject> out,String message,String kind,String key,String name,String from){
+    private void addAttachment(ArrayList<JSONObject> out,String message,String kind,String key,String name,String from,long time){
         if(key==null||key.isEmpty())return;
         String seenKey=message+":"+key;if(seen(seenKey))return;
         if(containsAttachment(out,seenKey))return;
@@ -370,7 +378,7 @@ final class FeishuChat {
                 try(FileOutputStream stream=new FileOutputStream(new File(filesDir,file))){stream.write(bytes);}
             }
             JSONObject attachment=obj("kind",kind,"file",file,"name",name==null||name.isEmpty()?("image".equals(kind)?"图片":"文件"):name,
-                "size",bytes.length,"key",key,"message",message,"from",from);
+                "size",bytes.length,"key",key,"message",message,"from",from,"time",time);
             out.add(attachment);
             attachmentError="";
         }catch(Exception e){
@@ -391,7 +399,8 @@ final class FeishuChat {
             String message=attachment.optString("message");
             String key=message.isEmpty()?attachment.optString("key"):message;
             JSONObject item=groups.get(key);
-            if(item==null){item=obj("role","attachment","text","","from",attachment.optString("from","assistant"));set(item,"attachments",new JSONArray());groups.put(key,item);}
+            if(item==null){item=obj("role","attachment","text","","from",attachment.optString("from","assistant"),
+                "time",attachment.optLong("time",0));set(item,"attachments",new JSONArray());groups.put(key,item);}
             item.optJSONArray("attachments").put(attachment);
             markSeen(attachment.optString("message")+":"+attachment.optString("key"));
         }
@@ -572,7 +581,8 @@ final class FeishuChat {
         for(String text:texts){Matcher o=OPTION.matcher(text);if(o.matches())options.put(obj("index",o.group(1),"label",o.group(2)));else prompts.add(text);}
         String heading=prompts.isEmpty()?"请补充信息":prompts.get(0);
         String detail=prompts.size()<2?"":String.join("\n\n",prompts.subList(1,prompts.size()));
-        JSONObject result=obj("id",field(item,"message_id"),"heading",heading,"question",detail,"options",options);
+        JSONObject result=obj("id",field(item,"message_id"),"heading",heading,"question",detail,"options",options,
+            "time",item.optLong("create_time",0));
         if(match.group(1)!=null){set(result,"question_index",match.group(1));set(result,"question_total",match.group(2));}
         return result;
     }

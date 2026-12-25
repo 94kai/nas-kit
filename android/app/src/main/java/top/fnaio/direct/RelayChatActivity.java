@@ -560,6 +560,18 @@ public final class RelayChatActivity extends Activity {
         return (distance/86_400_000L)+" 天前";
     }
 
+    private static String messageTime(long time){
+        if(time<=0)return "";
+        java.time.ZoneId zone=java.time.ZoneId.systemDefault();
+        java.time.LocalDateTime at=java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(time),zone);
+        java.time.LocalDate today=java.time.LocalDate.now(zone),day=at.toLocalDate();
+        String clock=at.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+        if(day.equals(today))return clock;
+        if(day.equals(today.minusDays(1)))return "昨天 "+clock;
+        if(day.getYear()==today.getYear())return day.getMonthValue()+"月"+day.getDayOfMonth()+"日 "+clock;
+        return day.getYear()+"年"+day.getMonthValue()+"月"+day.getDayOfMonth()+"日 "+clock;
+    }
+
     @SuppressWarnings("deprecation")
     private void chooseImages(){
         if(!canAddPhoto())return;
@@ -792,14 +804,23 @@ public final class RelayChatActivity extends Activity {
     private void bubble(JSONObject item){
         String role=item.optString("role"),value=item.optString("text");
         if("mode".equals(role)){
-            TextView marker=text(value,11,MUTED,true);marker.setGravity(Gravity.CENTER);marker.setPadding(0,dp(8),0,dp(8));messages.addView(marker);return;
+            String when=messageTime(item.optLong("time",0));
+            TextView marker=text(when.isEmpty()?value:value+" · "+when,11,MUTED,true);
+            marker.setGravity(Gravity.CENTER);marker.setPadding(0,dp(8),0,dp(8));messages.addView(marker);return;
         }
         boolean inquiry="question".equals(role), attachment="attachment".equals(role);
         boolean mine=attachment?"user".equals(item.optString("from")):!inquiry&&!"assistant".equals(role);
         LinearLayout card=column();card.setBackground(surface(mine?MINT:Color.WHITE,18,mine?0:LINE));
         card.setPadding(dp(13),dp(10),dp(13),dp(10));
         String label=attachment?(mine?"飞书附件":"DSH 附件"):mine?("answer".equals(role)?"你的补充":"你的记录"):inquiry?"DSH 追问":"DSH";
-        card.addView(text(label,11,TEAL,true));gap(card,5);
+        LinearLayout head=row();head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(text(label,11,TEAL,true));
+        String when=messageTime(item.optLong("time",0));
+        if(!when.isEmpty()){
+            head.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+            head.addView(text(when,11,MUTED,false));
+        }
+        card.addView(head);gap(card,5);
         boolean hasText=!value.isEmpty();
         if(hasText){
             if(mine){TextView b=text(value,16,INK,false);b.setTextIsSelectable(true);card.addView(b);}
